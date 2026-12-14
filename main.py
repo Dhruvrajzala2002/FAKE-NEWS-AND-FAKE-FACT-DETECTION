@@ -1,0 +1,547 @@
+"""FastAPI backend entry point for FactMatch India – Fact & Fake News Detection System."""
+
+from __future__ import annotations
+
+import logging
+import os
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+import collector
+import database
+from ml.pipeline import FactMatchPipeline
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("factmatch")
+
+BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_DIR = BASE_DIR / "frontend"
+
+# Application singleton state
+pipeline = FactMatchPipeline()
+
+# Temporary demo accounts (in-memory session tokens)
+TEMP_DEMO_USERS: dict[str, dict[str, str]] = {
+    "admin@factmatch.in": {
+        "password": os.getenv("DEMO_ADMIN_PASSWORD", "FactMatch@2026"),
+        "name": "Demo Admin",
+        "role": "Fact-Check Administrator",
+    },
+    "analyst@factmatch.in": {
+        "password": os.getenv("DEMO_ANALYST_PASSWORD", "demo123"),
+        "name": "Fact Analyst",
+        "role": "Verification Analyst",
+    },
+}
+TEMP_AUTH_SESSIONS: dict[str, dict[str, str]] = {}
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=120)
+    password: str = Field(..., min_length=3, max_length=120)
+
+
+class CheckRequest(BaseModel):
+    text: Optional[str] = Field(default=None, description="News claim or message text to verify")
+    url: Optional[str] = Field(default=None, description="Public news article URL to extract and verify")
+    language: Optional[str] = Field(default="Auto", description="English, Hindi, Gujarati, Hinglish, or Auto")
+    consent_save: bool = Field(
+        default=False,
+        description="Explicit user consent to save the submitted claim text in Search History",
+    )
+    search_source: Optional[str] = Field(default="Check News", description="Origin page: Check News or Check Fact")
+    top_k: int = Field(default=5, ge=1, le=10)
+
+
+class FeedbackRequest(BaseModel):
+    name: Optional[str] = Field(default="Anonymous", max_length=100)
+    email: Optional[str] = Field(default=None, max_length=120)
+    category: str = Field(..., min_length=2, max_length=50)
+    rating: int = Field(..., ge=1, le=5)
+    message: str = Field(..., min_length=5, max_length=2000)
+    consent_given: bool = Field(..., description="User consent to store feedback in SQLite")
+
+
+def initialize_system(db_path: Optional[Path | str] = None, preload_model: bool = True) -> dict[str, Any]:
+    """Initialize SQLite schema, sync fact-checks with Pandas, and build similarity index."""
+    sync_summary = collector.sync_fact_checks_to_db(
+        csv_path=BASE_DIR / "data" / "sample_factchecks.csv",
+        db_path=db_path,
+    )
+    fact_checks = database.get_all_fact_checks(db_path=db_path)
+    if preload_model:
+        try:
+            pipeline.index_fact_checks(fact_checks)
+        except Exception as exc:
+            logger.warning("Failed to preload embedding index: %s", exc)
+    return sync_summary
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Startup and shutdown lifecycle for FactMatch India."""
+    initialize_system(preload_model=True)
+    yield
+
+
+app = FastAPI(
+    title="FactMatch India API",
+    description=(
+        "Multilingual Fact & Fake News Detection System (English, Hindi, Gujarati, Hinglish) "
+        "powered by paraphrase-multilingual-MiniLM-L12-v2, TF-IDF, Logistic Regression, NumPy cosine similarity, and SQLite."
+    ),
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def _ensure_index_ready() -> None:
+    """Lazily build the ML index if not yet loaded."""
+    if pipeline.indexed_count == 0:
+        fact_checks = database.get_all_fact_checks()
+        if fact_checks:
+            pipeline.index_fact_checks(fact_checks)
+
+
+@app.get("/api/health", tags=["System"])
+def api_health() -> dict[str, Any]:
+    """Return real-time health status of FastAPI, SQLite, dataset, OCR, and ML models."""
+    db_health = database.check_db_health()
+    ocr_status = "available (Windows.Media.Ocr)" if os.name == "nt" else "metadata-fallback"
+    model_loaded = pipeline.embedder.is_loaded
+    model_error = pipeline.embedder.load_error
+
+    return {
+        "status": "healthy" if db_health.get("status") == "connected" else "degraded",
+        "service": "FactMatch India",
+        "database": db_health,
+        "dataset": {
+            "status": "loaded" if db_health.get("fact_checks_count", 0) > 0 else "empty",
+            "indexed_records": pipeline.indexed_count,
+            "total_records": db_health.get("fact_checks_count", 0),
+        },
+        "ml_models": {
+            "embedding_model": pipeline.embedder.model_name,
+            "embedding_loaded": model_loaded,
+            "embedding_error": model_error,
+            "claim_classifier_ready": pipeline.classifier.is_ready,
+        },
+        "ocr": {
+            "status": ocr_status,
+        },
+    }
+
+
+@app.post(
+    "/api/check",
+    tags=["Fact Verification"],
+    openapi_extra={
+        "requestBody": {
+            "content": {
+                "application/json": {
+                    "schema": CheckRequest.model_json_schema(),
+                },
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string"},
+                            "url": {"type": "string"},
+                            "language": {"type": "string", "default": "Auto"},
+                            "consent_save": {"type": "boolean", "default": False},
+                            "image": {"type": "string", "format": "binary"},
+                        },
+                    }
+                },
+            }
+        }
+    },
+)
+async def api_check_news(request: Request) -> dict[str, Any]:
+    """
+    Verify a news claim from text, article URL, or uploaded image.
+    Supports both application/json and multipart/form-data payloads.
+    """
+    content_type = (request.headers.get("content-type") or "").lower()
+
+    text: Optional[str] = None
+    url: Optional[str] = None
+    language: Optional[str] = "Auto"
+    consent_save = False
+    search_source = "Check News"
+    top_k = 5
+    image_bytes: Optional[bytes] = None
+    image_filename: Optional[str] = None
+
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        text = str(form.get("text") or "").strip() or None
+        url = str(form.get("url") or "").strip() or None
+        language = str(form.get("language") or "Auto").strip()
+        consent_raw = str(form.get("consent_save") or "false").strip().lower()
+        consent_save = consent_raw in {"true", "1", "yes", "on"}
+        search_source = str(form.get("search_source") or "Check News").strip()
+        upload = form.get("image")
+        if upload is not None and hasattr(upload, "read"):
+            raw_bytes = await upload.read()
+            if raw_bytes:
+                image_bytes = raw_bytes
+                image_filename = getattr(upload, "filename", "upload.png")
+    else:
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON request body.")
+        parsed = CheckRequest(**body)
+        text = parsed.text
+        url = parsed.url
+        language = parsed.language
+        consent_save = parsed.consent_save
+        search_source = parsed.search_source or "Check News"
+        top_k = parsed.top_k
+
+    _ensure_index_ready()
+
+    try:
+        result = pipeline.run(
+            text=text,
+            url=url,
+            image_bytes=image_bytes,
+            image_filename=image_filename,
+            selected_language=language,
+            top_k=top_k,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Verification pipeline failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"Could not process verification request: {exc}")
+
+    matched_fc = result.get("matched_fact_check")
+    history_row = database.insert_search_history(
+        input_type=result["input_type"],
+        submitted_claim=result["submitted_claim"],
+        consent_saved=consent_save,
+        language=result["language"],
+        is_claim=result["is_claim"],
+        claim_confidence=result["claim_confidence"],
+        match_status=result["match_status"],
+        matched_fact_check_id=matched_fc["fact_check_id"] if matched_fc else None,
+        matched_verdict=matched_fc["original_verdict"] if matched_fc else None,
+        matched_publisher=matched_fc["publisher_name"] if matched_fc else None,
+        similarity_score=result["similarity_score"],
+        processing_time_ms=result["processing_time_ms"],
+        search_source=search_source,
+    )
+
+    result["search_id"] = history_row["id"]
+    result["search_code"] = history_row["search_code"]
+    result["search_source"] = history_row["search_source"]
+    result["consent_saved"] = consent_save
+    result["created_at"] = history_row["created_at"]
+
+    score_pct = round(float(result["similarity_score"] or 0.0) * 100.0, 1)
+    events: list[dict[str, Any]] = []
+    if result["input_type"] == "image":
+        events.append({
+            "search_id": history_row["id"],
+            "search_code": history_row["search_code"],
+            "event_type": "image_uploaded",
+            "title": "Image uploaded for verification",
+            "details": f"File: {image_filename or 'uploaded image'}",
+        })
+        events.append({
+            "search_id": history_row["id"],
+            "search_code": history_row["search_code"],
+            "event_type": "ocr_extracted",
+            "title": "Text extracted using OCR",
+            "details": f"Method: {result['extraction_method']} ({result['language']})",
+        })
+    else:
+        events.append({
+            "search_id": history_row["id"],
+            "search_code": history_row["search_code"],
+            "event_type": "claim_submitted",
+            "title": "News claim submitted",
+            "details": f"Input: {result['input_type']} • Language: {result['language']}",
+        })
+    events.extend([
+        {
+            "search_id": history_row["id"],
+            "search_code": history_row["search_code"],
+            "event_type": "matching_completed",
+            "title": "Fact-check matching completed",
+            "details": f"Status: {result['match_status']} ({score_pct}% matching score)",
+        },
+        {
+            "search_id": history_row["id"],
+            "search_code": history_row["search_code"],
+            "event_type": "result_generated",
+            "title": "Search result generated",
+            "details": f"Processed in {result['processing_time_ms']} ms",
+        },
+        {
+            "search_id": history_row["id"],
+            "search_code": history_row["search_code"],
+            "event_type": "search_saved",
+            "title": "Search saved to history",
+            "details": f"Reference {history_row['search_code']}",
+        },
+    ])
+    database.insert_activity_logs(events)
+    return result
+
+
+@app.get("/api/history", tags=["History"])
+def api_get_history(
+    limit: int = Query(default=50, ge=1, le=200),
+    language: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    source: Optional[str] = Query(default=None),
+) -> dict[str, Any]:
+    """List search history records from SQLite."""
+    items = database.get_search_history(
+        limit=limit,
+        language=language,
+        match_status=status,
+        search_source=source,
+    )
+    return {"count": len(items), "items": items}
+
+
+@app.get("/api/history/{search_id}", tags=["History"])
+def api_get_history_detail(search_id: int) -> dict[str, Any]:
+    """Retrieve a specific search history entry by ID."""
+    item = database.get_search_history_by_id(search_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Search history record not found.")
+    return item
+
+
+@app.delete("/api/history/{search_id}", tags=["History"])
+def api_delete_history(search_id: int) -> dict[str, Any]:
+    """Delete a search history record by ID."""
+    deleted = database.delete_search_history_by_id(search_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Search history record not found.")
+    return {"deleted": True, "id": search_id}
+
+
+@app.get("/api/statistics", tags=["Analytics"])
+def api_get_statistics() -> dict[str, Any]:
+    """Return real-time SQLite search and fact-check dataset statistics."""
+    return database.get_statistics()
+
+
+@app.get("/api/activities", tags=["Analytics"])
+def api_get_activities(limit: int = Query(default=15, ge=1, le=50)) -> dict[str, Any]:
+    """Return recent application pipeline activity timeline events from SQLite."""
+    items = database.get_recent_activities(limit=limit)
+    return {"count": len(items), "items": items}
+
+
+@app.get("/api/analytics/summary", tags=["Analytics"])
+def api_analytics_summary() -> dict[str, Any]:
+    """Return the 6 dashboard analytics summary cards and period comparisons from SQLite."""
+    return database.get_analytics_summary()
+
+
+@app.get("/api/analytics/daily-activity", tags=["Analytics"])
+def api_analytics_daily_activity(days: int = Query(default=7)) -> dict[str, Any]:
+    """Return daily searches and verifications over the last 7, 30, or 90 days."""
+    if days not in {7, 30, 90}:
+        raise HTTPException(status_code=400, detail="Parameter 'days' must be one of 7, 30, or 90.")
+    return database.get_daily_activity(days=days)
+
+
+@app.get("/api/analytics/language-distribution", tags=["Analytics"])
+def api_analytics_language_distribution() -> dict[str, Any]:
+    """Return search counts and percentages for English, Hindi, Gujarati, and Hinglish."""
+    return database.get_language_distribution()
+
+
+@app.get("/api/analytics/verification-distribution", tags=["Analytics"])
+def api_analytics_verification_distribution() -> dict[str, Any]:
+    """Return confirmed verdict distribution (Verified True, Verified False, Misleading, Unverified)."""
+    return database.get_verification_distribution()
+
+
+@app.get("/api/analytics/verification-performance", tags=["Analytics"])
+def api_analytics_verification_performance() -> dict[str, Any]:
+    """Return retrieval outcome distribution (Successful Retrievals, No-Match Results, Failed Requests)."""
+    return database.get_verification_performance()
+
+
+@app.get("/api/analytics/recent-searches", tags=["Analytics"])
+def api_analytics_recent_searches(
+    limit: int = Query(default=10, ge=1, le=50),
+    page: int = Query(default=1, ge=1),
+    q: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+) -> dict[str, Any]:
+    """Return paginated and filterable recent search records from SQLite."""
+    return database.get_paginated_recent_searches(limit=limit, page=page, q=q, status=status)
+
+
+@app.get("/api/fact-checks", tags=["Dataset"])
+def api_get_fact_checks(
+    q: Optional[str] = Query(default=None),
+    language: Optional[str] = Query(default=None),
+    verdict: Optional[str] = Query(default=None),
+) -> dict[str, Any]:
+    """Return indexed fact-check records (sample records clearly marked with is_demo)."""
+    items = database.get_all_fact_checks()
+    if q and q.strip():
+        needle = q.strip().lower()
+        items = [
+            it for it in items
+            if needle in (it.get("claim_text") or "").lower()
+            or needle in (it.get("explanation") or "").lower()
+            or needle in (it.get("publisher_name") or "").lower()
+        ]
+    if language and language.lower() != "all":
+        items = [it for it in items if (it.get("language") or "").lower() == language.lower()]
+    if verdict and verdict.lower() != "all":
+        items = [it for it in items if (it.get("original_verdict") or "").lower() == verdict.lower()]
+    return {"count": len(items), "items": items}
+
+
+@app.post("/api/feedback", tags=["Feedback"], status_code=201)
+def api_submit_feedback(payload: FeedbackRequest) -> dict[str, Any]:
+    """Save user feedback when explicit consent is provided."""
+    if not payload.consent_given:
+        raise HTTPException(
+            status_code=400,
+            detail="Consent is required before storing feedback in the database.",
+        )
+    saved = database.insert_feedback(
+        name=payload.name,
+        email=payload.email,
+        category=payload.category,
+        rating=payload.rating,
+        message=payload.message,
+        consent_given=payload.consent_given,
+    )
+    return {"saved": True, "feedback": saved}
+
+
+# --- Temporary Demo Authentication ---
+@app.post("/api/auth/login", tags=["Auth"])
+def api_login(payload: LoginRequest) -> dict[str, Any]:
+    """Authenticate against temporary demo accounts and issue a session token."""
+    username = payload.username.strip().lower()
+    user_rec = TEMP_DEMO_USERS.get(username)
+    if not user_rec or not secrets.compare_digest(payload.password, user_rec["password"]):
+        raise HTTPException(status_code=401, detail="Invalid email/username or password.")
+
+    token = secrets.token_urlsafe(32)
+    session_user = {
+        "username": username,
+        "name": user_rec["name"],
+        "role": user_rec["role"],
+    }
+    TEMP_AUTH_SESSIONS[token] = session_user
+    return {
+        "authenticated": True,
+        "token": token,
+        "user": session_user,
+    }
+
+
+@app.get("/api/auth/me", tags=["Auth"])
+def api_auth_me(request: Request) -> dict[str, Any]:
+    """Validate a temporary session token passed via Authorization: Bearer <token>."""
+    auth_header = request.headers.get("authorization") or ""
+    if not auth_header.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token.")
+    token = auth_header.split(" ", 1)[1].strip()
+    user = TEMP_AUTH_SESSIONS.get(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Session expired or invalid.")
+    return {"authenticated": True, "user": user}
+
+
+@app.post("/api/auth/logout", tags=["Auth"])
+def api_logout(request: Request) -> dict[str, Any]:
+    """Invalidate a temporary session token."""
+    auth_header = request.headers.get("authorization") or ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header.split(" ", 1)[1].strip()
+        TEMP_AUTH_SESSIONS.pop(token, None)
+    return {"authenticated": False, "logged_out": True}
+
+
+# --- Static Frontend Routes ---
+def _serve_page(filename: str) -> FileResponse:
+    page_path = FRONTEND_DIR / filename
+    if not page_path.exists():
+        raise HTTPException(status_code=404, detail=f"Page {filename} not found.")
+    return FileResponse(page_path)
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/index.html", include_in_schema=False)
+def serve_dashboard() -> FileResponse:
+    return _serve_page("index.html")
+
+
+@app.get("/login", include_in_schema=False)
+@app.get("/login.html", include_in_schema=False)
+def serve_login() -> FileResponse:
+    return _serve_page("login.html")
+
+
+@app.get("/check", include_in_schema=False)
+@app.get("/check.html", include_in_schema=False)
+def serve_check() -> FileResponse:
+    return _serve_page("check.html")
+
+
+@app.get("/check-fact", include_in_schema=False)
+@app.get("/check-fact.html", include_in_schema=False)
+def serve_check_fact() -> FileResponse:
+    return _serve_page("check-fact.html")
+
+
+@app.get("/result", include_in_schema=False)
+@app.get("/result.html", include_in_schema=False)
+def serve_result() -> FileResponse:
+    return _serve_page("result.html")
+
+
+@app.get("/history", include_in_schema=False)
+@app.get("/history.html", include_in_schema=False)
+def serve_history() -> FileResponse:
+    return _serve_page("history.html")
+
+
+@app.get("/statistics", include_in_schema=False)
+@app.get("/statistics.html", include_in_schema=False)
+def serve_statistics() -> FileResponse:
+    return _serve_page("statistics.html")
+
+
+if (FRONTEND_DIR / "css").exists():
+    app.mount("/css", StaticFiles(directory=str(FRONTEND_DIR / "css")), name="css")
+if (FRONTEND_DIR / "js").exists():
+    app.mount("/js", StaticFiles(directory=str(FRONTEND_DIR / "js")), name="js")
+if (FRONTEND_DIR / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIR / "assets")), name="assets")
