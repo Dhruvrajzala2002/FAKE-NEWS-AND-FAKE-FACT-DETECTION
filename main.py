@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import logging
 import os
 import secrets
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
@@ -28,7 +33,7 @@ FRONTEND_DIR = BASE_DIR / "frontend"
 # Application singleton state
 pipeline = FactMatchPipeline()
 
-# Temporary demo accounts (in-memory session tokens)
+# Temporary demo accounts (stateless HMAC-SHA256 tokens for serverless compatibility)
 TEMP_DEMO_USERS: dict[str, dict[str, str]] = {
     "admin@factmatch.in": {
         "password": os.getenv("DEMO_ADMIN_PASSWORD", "FactMatch@2026"),
@@ -41,7 +46,46 @@ TEMP_DEMO_USERS: dict[str, dict[str, str]] = {
         "role": "Verification Analyst",
     },
 }
-TEMP_AUTH_SESSIONS: dict[str, dict[str, str]] = {}
+TEMP_REVOKED_TOKENS: set[str] = set()
+_SESSION_SECRET = os.getenv("APP_SESSION_SECRET", "factmatch-temp-demo-session-key").encode("utf-8")
+
+
+def _sign_session_token(session_user: dict[str, str], ttl_seconds: int = 86400) -> str:
+    """Create an HMAC-SHA256 signed session token safe across serverless instances."""
+    payload = {
+        "u": session_user["username"],
+        "n": session_user["name"],
+        "r": session_user["role"],
+        "exp": int(time.time()) + ttl_seconds,
+    }
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64_payload = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_SESSION_SECRET, b64_payload.encode("ascii"), hashlib.sha256).digest()
+    b64_sig = base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
+    return f"{b64_payload}.{b64_sig}"
+
+
+def _verify_session_token(token: str) -> Optional[dict[str, str]]:
+    """Verify HMAC-SHA256 signed session token and expiration."""
+    if not token or token in TEMP_REVOKED_TOKENS or "." not in token:
+        return None
+    try:
+        b64_payload, b64_sig = token.split(".", 1)
+        expected_sig = hmac.new(_SESSION_SECRET, b64_payload.encode("ascii"), hashlib.sha256).digest()
+        expected_b64 = base64.urlsafe_b64encode(expected_sig).decode("ascii").rstrip("=")
+        if not hmac.compare_digest(b64_sig, expected_b64):
+            return None
+        padded = b64_payload + "=" * (-len(b64_payload) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return {
+            "username": str(payload["u"]),
+            "name": str(payload["n"]),
+            "role": str(payload["r"]),
+        }
+    except Exception:
+        return None
 
 
 class LoginRequest(BaseModel):
@@ -76,9 +120,12 @@ _initialized = False
 def initialize_system(db_path: Optional[Path | str] = None, preload_model: bool = True) -> dict[str, Any]:
     """Initialize SQLite schema, sync fact-checks with Pandas, and build similarity index."""
     global _initialized
+    welfake_csv = BASE_DIR / "data" / "welfake_factchecks.csv"
+    extra_csvs = [welfake_csv] if welfake_csv.exists() else []
     sync_summary = collector.sync_fact_checks_to_db(
         csv_path=BASE_DIR / "data" / "sample_factchecks.csv",
         db_path=db_path,
+        extra_csv_paths=extra_csvs,
     )
     fact_checks = database.get_all_fact_checks(db_path=db_path)
     if preload_model:
@@ -140,9 +187,13 @@ def _ensure_index_ready() -> None:
 def api_health() -> dict[str, Any]:
     """Return real-time health status of FastAPI, SQLite, dataset, OCR, and ML models."""
     db_health = database.check_db_health()
-    ocr_status = "available (Windows.Media.Ocr)" if os.name == "nt" else "metadata-fallback"
+    ocr_status = (
+        "available (Windows.Media.Ocr)"
+        if os.name == "nt"
+        else "png-metadata-only (Windows OCR unavailable on Linux)"
+    )
     model_loaded = pipeline.embedder.is_loaded
-    model_error = pipeline.embedder.load_error
+    model_error = "unavailable" if pipeline.embedder.load_error else None
 
     return {
         "status": "healthy" if db_health.get("status") == "connected" else "degraded",
@@ -249,7 +300,10 @@ async def api_check_news(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         logger.exception("Verification pipeline failed: %s", exc)
-        raise HTTPException(status_code=502, detail=f"Could not process verification request: {exc}")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not process verification request. Please check your input and try again.",
+        )
 
     matched_fc = result.get("matched_fact_check")
     history_row = database.insert_search_history(
@@ -468,13 +522,12 @@ def api_login(payload: LoginRequest) -> dict[str, Any]:
     if not user_rec or not secrets.compare_digest(payload.password, user_rec["password"]):
         raise HTTPException(status_code=401, detail="Invalid email/username or password.")
 
-    token = secrets.token_urlsafe(32)
     session_user = {
         "username": username,
         "name": user_rec["name"],
         "role": user_rec["role"],
     }
-    TEMP_AUTH_SESSIONS[token] = session_user
+    token = _sign_session_token(session_user)
     return {
         "authenticated": True,
         "token": token,
@@ -489,7 +542,7 @@ def api_auth_me(request: Request) -> dict[str, Any]:
     if not auth_header.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Missing bearer token.")
     token = auth_header.split(" ", 1)[1].strip()
-    user = TEMP_AUTH_SESSIONS.get(token)
+    user = _verify_session_token(token)
     if not user:
         raise HTTPException(status_code=401, detail="Session expired or invalid.")
     return {"authenticated": True, "user": user}
@@ -501,7 +554,8 @@ def api_logout(request: Request) -> dict[str, Any]:
     auth_header = request.headers.get("authorization") or ""
     if auth_header.lower().startswith("bearer "):
         token = auth_header.split(" ", 1)[1].strip()
-        TEMP_AUTH_SESSIONS.pop(token, None)
+        if token:
+            TEMP_REVOKED_TOKENS.add(token)
     return {"authenticated": False, "logged_out": True}
 
 

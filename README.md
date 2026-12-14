@@ -133,9 +133,21 @@ FAKE NEWS/
 - **Render (`render.yaml`):**
   1. Create a new **Blueprint** or **Web Service** on https://render.com connected to your GitHub repository.
   2. Render automatically reads `render.yaml` (or `Dockerfile`) to build and serve FastAPI live.
+- **Vercel Serverless Deployment (`main.py` + `pyproject.toml` + `requirements.txt`):**
+  1. Connect your GitHub repository in the Vercel dashboard (Framework Preset: **Other** / FastAPI zero-config, Python `3.12` via `.python-version` and `pyproject.toml`).
+  2. `requirements.txt` excludes PyTorch/CUDA (~217 MB unpacked vs. Vercel's 500 MB function limit). Set `HF_API_TOKEN` in Vercel Environment Variables to use `paraphrase-multilingual-MiniLM-L12-v2` via Hugging Face Inference API; otherwise the app automatically uses TF-IDF + Logistic Regression + NumPy cosine similarity fallback.
+  3. On Vercel, SQLite automatically uses `/tmp/factmatch.db` (ephemeral across cold starts) and `Windows.Media.Ocr` is unavailable on Linux (PNG `tEXt` metadata fallback remains active).
+  4. **Demo Authentication Note:** `/login.html` uses temporary demo credentials (`admin@factmatch.in` / `FactMatch@2026`) with HMAC-SHA256 tokens signed by `APP_SESSION_SECRET`. Override `APP_SESSION_SECRET`, `DEMO_ADMIN_PASSWORD`, and `DEMO_ANALYST_PASSWORD` in production.
+
+### Persistent Production Database (PostgreSQL Migration Guide)
+Because Vercel `/tmp` SQLite storage is ephemeral across serverless cold starts, migrate to a managed PostgreSQL database (e.g., Neon, Supabase, or Vercel Postgres) for permanent storage using these equivalent tables:
+- `fact_checks (id SERIAL PRIMARY KEY, claim_text TEXT UNIQUE NOT NULL, publisher_name TEXT NOT NULL, original_verdict TEXT NOT NULL, review_date TEXT, source_url TEXT, language TEXT NOT NULL, explanation TEXT, is_demo BOOLEAN DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL)`
+- `search_history (id SERIAL PRIMARY KEY, search_code TEXT NOT NULL, search_source TEXT NOT NULL DEFAULT 'Check News', input_type TEXT NOT NULL, submitted_claim TEXT, consent_saved BOOLEAN DEFAULT FALSE, language TEXT NOT NULL, is_claim BOOLEAN, claim_confidence DOUBLE PRECISION, match_status TEXT NOT NULL, matched_fact_check_id INTEGER REFERENCES fact_checks(id) ON DELETE SET NULL, matched_verdict TEXT, matched_publisher TEXT, similarity_score DOUBLE PRECISION, processing_time_ms DOUBLE PRECISION, created_at TIMESTAMPTZ NOT NULL)`
+- `activity_logs (id SERIAL PRIMARY KEY, search_id INTEGER REFERENCES search_history(id) ON DELETE CASCADE, search_code TEXT, event_type TEXT NOT NULL, title TEXT NOT NULL, details TEXT, created_at TIMESTAMPTZ NOT NULL)`
+- `feedback (id SERIAL PRIMARY KEY, name TEXT, email TEXT, category TEXT NOT NULL, rating INTEGER CHECK (rating BETWEEN 1 AND 5), message TEXT NOT NULL, consent_given BOOLEAN DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL)`
 
 ## Running Tests
 
 ```powershell
-pytest -v
+python -m pytest tests -v
 ```

@@ -163,17 +163,42 @@ def _extract_png_text_chunks(image_bytes: bytes) -> str:
     return " ".join(texts).strip()
 
 
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB upload safety limit
+
+
+def _has_valid_image_header(image_bytes: bytes, suffix: str) -> bool:
+    """Validate basic image file magic bytes matching the declared extension."""
+    if suffix == ".png":
+        return image_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    if suffix in {".jpg", ".jpeg"}:
+        return image_bytes.startswith(b"\xff\xd8\xff")
+    if suffix == ".bmp":
+        return image_bytes.startswith(b"BM")
+    if suffix == ".webp":
+        return len(image_bytes) >= 12 and image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP"
+    if suffix == ".tiff":
+        return image_bytes.startswith((b"II*\x00", b"MM\x00*"))
+    return False
+
+
 def extract_text_from_image(image_bytes: bytes, filename: str = "upload.png") -> dict[str, Any]:
     """
     Extract text from an uploaded image.
     Uses Windows built-in WinRT OCR when running on Windows, with PNG text-chunk inspection fallback.
+    On Linux/Vercel, Windows.Media.Ocr is unavailable and PNG metadata fallback is used safely.
     """
     if not image_bytes:
         raise ValueError("Uploaded image file is empty.")
 
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise ValueError("Uploaded image exceeds the 5 MB size limit. Please upload a smaller image.")
+
     suffix = Path(filename or "upload.png").suffix.lower()
     if suffix not in {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tiff"}:
         raise ValueError("Unsupported image format. Please upload PNG, JPG, JPEG, BMP, WEBP, or TIFF.")
+
+    if not _has_valid_image_header(image_bytes, suffix):
+        raise ValueError("Invalid or corrupted image file header. Please upload a valid PNG or JPEG image.")
 
     # Attempt Windows.Media.Ocr on Windows
     if os.name == "nt":
@@ -230,6 +255,12 @@ def extract_text_from_image(image_bytes: bytes, filename: str = "upload.png") ->
             "method": "PNG Metadata",
             "ocr_available": True,
         }
+
+    if os.name != "nt":
+        raise ValueError(
+            "Optical text extraction (Windows OCR) is unavailable on this Linux serverless environment, "
+            "and no embedded text metadata was found in the image. Please paste the claim text or article URL instead."
+        )
 
     raise ValueError(
         "No readable text could be extracted from the uploaded image. "

@@ -133,38 +133,39 @@ def upsert_fact_checks(records: list[dict[str, Any]], db_path: Optional[Path | s
     if not records:
         return 0
     now = utc_now_iso()
-    inserted = 0
+    rows = [
+        (
+            rec["claim_text"],
+            rec["publisher_name"],
+            rec["original_verdict"],
+            rec.get("review_date") or "",
+            rec.get("source_url") or "",
+            rec["language"],
+            rec.get("explanation") or "",
+            1 if rec.get("is_demo", True) else 0,
+            now,
+        )
+        for rec in records
+    ]
     with get_connection(db_path) as conn:
-        for rec in records:
-            conn.execute(
-                """
-                INSERT INTO fact_checks (
-                    claim_text, publisher_name, original_verdict,
-                    review_date, source_url, language, explanation, is_demo, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(claim_text) DO UPDATE SET
-                    publisher_name = excluded.publisher_name,
-                    original_verdict = excluded.original_verdict,
-                    review_date = excluded.review_date,
-                    source_url = excluded.source_url,
-                    language = excluded.language,
-                    explanation = excluded.explanation,
-                    is_demo = excluded.is_demo
-                """,
-                (
-                    rec["claim_text"],
-                    rec["publisher_name"],
-                    rec["original_verdict"],
-                    rec.get("review_date") or "",
-                    rec.get("source_url") or "",
-                    rec["language"],
-                    rec.get("explanation") or "",
-                    1 if rec.get("is_demo", True) else 0,
-                    now,
-                ),
-            )
-            inserted += 1
-    return inserted
+        conn.executemany(
+            """
+            INSERT INTO fact_checks (
+                claim_text, publisher_name, original_verdict,
+                review_date, source_url, language, explanation, is_demo, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(claim_text) DO UPDATE SET
+                publisher_name = excluded.publisher_name,
+                original_verdict = excluded.original_verdict,
+                review_date = excluded.review_date,
+                source_url = excluded.source_url,
+                language = excluded.language,
+                explanation = excluded.explanation,
+                is_demo = excluded.is_demo
+            """,
+            rows,
+        )
+    return len(rows)
 
 
 def get_all_fact_checks(db_path: Optional[Path | str] = None) -> list[dict[str, Any]]:

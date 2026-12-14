@@ -11,7 +11,7 @@ import requests
 
 import database
 
-DEFAULT_SAMPLE_CSV = Path("data/sample_factchecks.csv")
+DEFAULT_SAMPLE_CSV = Path(__file__).resolve().parent / "data" / "sample_factchecks.csv"
 GOOGLE_FACT_CHECK_ENDPOINT = "https://factchecktools.googleapis.com/v1alpha1/claims:search"
 
 SUPPORTED_LANGUAGES = {"English", "Hindi", "Gujarati", "Hinglish"}
@@ -152,9 +152,10 @@ def sync_fact_checks_to_db(
     csv_path: Optional[Path | str] = None,
     db_path: Optional[Path | str] = None,
     api_queries: Optional[list[str]] = None,
+    extra_csv_paths: Optional[list[Path | str]] = None,
 ) -> dict[str, Any]:
     """
-    Load local demo dataset (and optional Google Fact Check API results if key is set),
+    Load local dataset(s) (and optional Google Fact Check API results if key is set),
     clean with Pandas, and upsert into SQLite.
     """
     database.init_db(db_path)
@@ -162,6 +163,14 @@ def sync_fact_checks_to_db(
     frames: list[pd.DataFrame] = []
     local_df = load_local_dataset(csv_path)
     frames.append(local_df)
+
+    extra_records_count = 0
+    for extra_path in extra_csv_paths or []:
+        p = Path(extra_path)
+        if p.exists():
+            extra_df = load_local_dataset(p)
+            extra_records_count += len(extra_df)
+            frames.append(extra_df)
 
     api_fetched_count = 0
     if os.getenv("GOOGLE_FACT_CHECK_API_KEY", "").strip():
@@ -181,6 +190,7 @@ def sync_fact_checks_to_db(
     return {
         "total_cleaned_records": len(combined_df),
         "local_demo_records": len(local_df),
+        "extra_csv_records": extra_records_count,
         "api_records": api_fetched_count,
         "upserted_count": upserted,
     }

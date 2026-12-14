@@ -232,3 +232,50 @@ def test_analytics_endpoints_empty_and_populated(tmp_path: Path):
     assert recent["total"] == 1
     assert len(recent["items"]) == 1
     assert recent["items"][0]["language"] == "English"
+
+
+def _make_png_with_text_chunk(text: str) -> bytes:
+    """Create a minimal valid 1x1 PNG containing a tEXt metadata chunk."""
+    import struct
+    import zlib
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    idat = zlib.compress(b"\x00\xff\xff\xff")
+    text_data = b"Comment\x00" + text.encode("utf-8")
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"tEXt", text_data)
+        + chunk(b"IDAT", idat)
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_image_upload_validation_and_png_metadata_ocr(tmp_path: Path):
+    client = _setup_isolated_app(tmp_path)
+
+    # Corrupted/spoofed image header -> 400
+    bad_img = client.post(
+        "/api/check",
+        files={"image": ("fake.png", b"not-a-real-png", "image/png")},
+        data={"language": "English", "consent_save": "true"},
+    )
+    assert bad_img.status_code == 400
+
+    # Valid PNG with embedded tEXt claim -> 200 Matched
+    png_bytes = _make_png_with_text_chunk(
+        "RBI has announced that Rs 500 notes without the star symbol are fake and discontinued."
+    )
+    ok_img = client.post(
+        "/api/check",
+        files={"image": ("claim.png", png_bytes, "image/png")},
+        data={"language": "English", "consent_save": "true", "search_source": "Check News"},
+    )
+    assert ok_img.status_code == 200
+    body = ok_img.json()
+    assert body["input_type"] == "image"
+    assert body["match_status"] == "Matched"

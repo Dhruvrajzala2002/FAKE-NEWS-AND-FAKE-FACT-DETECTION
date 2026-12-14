@@ -1,4 +1,5 @@
 .venv/
+.venv312/
 venv/
 .git/
 .github/
@@ -13,4 +14,8 @@ __pycache__/
 *.sqlite3
 data/factmatch.db
 build prompt.docx
+Dockerfile
+render.yaml
+requirements-local.txt
+import_kaggle.py
 .env
