@@ -1,10 +1,9 @@
-/* Result page controller: renders fact-check matching output, metadata, and candidates */
+/* Result page controller: renders fact-check matching output and metadata */
 
 (function () {
   "use strict";
 
   const {
-    escapeHtml,
     formatDate,
     statusBadgeHtml,
     verdictBadgeHtml,
@@ -83,6 +82,17 @@
 
     document.getElementById("resSimilarityScore").textContent = formatSimilarityScore(data.similarity_score);
 
+    const meterEl = document.getElementById("resScoreMeterFill");
+    if (meterEl) {
+      const pct = data.similarity_score !== null && data.similarity_score !== undefined
+        ? Math.max(0, Math.min(100, Number(data.similarity_score) * 100))
+        : 0;
+      meterEl.style.width = pct.toFixed(1) + "%";
+      if (pct >= 70) meterEl.style.backgroundColor = "#16a34a";
+      else if (pct >= 55) meterEl.style.backgroundColor = "#2563eb";
+      else meterEl.style.backgroundColor = "#ea580c";
+    }
+
     const matchedPanel = document.getElementById("matchedFactCheckPanel");
     const noMatchPanel = document.getElementById("noMatchPanel");
     const noMatchMsgEl = document.getElementById("noMatchMessageText");
@@ -120,27 +130,42 @@
       }
     }
 
-    // Candidate matches table (when available in immediate check result)
-    const candSection = document.getElementById("candidatesSection");
-    const candBody = document.getElementById("candidatesBody");
-    const candidates = data.candidates || [];
-    if (candSection && candBody && candidates.length > 0) {
-      candSection.classList.remove("hidden");
-      candBody.innerHTML = candidates
-        .map(function (c) {
-          return (
-            "<tr>" +
-            "<td>" + escapeHtml(c.claim_text) + "</td>" +
-            "<td>" + escapeHtml(c.language) + "</td>" +
-            "<td>" + verdictBadgeHtml(c.original_verdict) + "</td>" +
-            "<td>" + escapeHtml(c.publisher_name) + "</td>" +
-            "<td><strong>" + formatSimilarityScore(c.matching_score) + "</strong></td>" +
-            "</tr>"
-          );
-        })
-        .join("");
-    } else if (candSection) {
-      candSection.classList.add("hidden");
+    bindReportActions(data);
+  }
+
+  function bindReportActions(data) {
+    const copyBtn = document.getElementById("copyResultBtn");
+    const printBtn = document.getElementById("printResultBtn");
+    if (copyBtn) {
+      copyBtn.onclick = function () {
+        const matched = data.matched_fact_check;
+        const lines = [
+          "FactMatch India Verification Report (" + (data.search_code || "Latest") + ")",
+          "Status: " + (data.match_status || "N/A"),
+          "Language: " + (data.language || "N/A"),
+          "Matching Score: " + formatSimilarityScore(data.similarity_score),
+          "Claim: " + (data.submitted_claim || "N/A"),
+        ];
+        if (matched) {
+          lines.push("Original Verdict: " + (matched.original_verdict || "N/A"));
+          lines.push("Publisher: " + (matched.publisher_name || "N/A"));
+          lines.push("Explanation: " + (matched.explanation || ""));
+        } else {
+          lines.push("Note: " + (data.message || NO_MATCH_MSG));
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(lines.join("\n")).then(function () {
+            const orig = copyBtn.textContent;
+            copyBtn.textContent = "Copied!";
+            setTimeout(function () { copyBtn.textContent = orig; }, 1600);
+          });
+        }
+      };
+    }
+    if (printBtn) {
+      printBtn.onclick = function () {
+        window.print();
+      };
     }
   }
 

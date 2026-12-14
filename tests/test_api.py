@@ -27,9 +27,34 @@ def test_health_and_frontend_routes(tmp_path: Path):
     assert body["database"]["status"] == "connected"
     assert body["dataset"]["indexed_records"] >= 30
 
-    for route in ["/", "/check.html", "/check-fact.html", "/result.html", "/history.html", "/statistics.html", "/docs"]:
+    for route in ["/", "/login.html", "/check.html", "/check-fact.html", "/result.html", "/history.html", "/statistics.html", "/docs"]:
         resp = client.get(route)
         assert resp.status_code == 200
+
+
+def test_temporary_login_and_session(tmp_path: Path):
+    client = _setup_isolated_app(tmp_path)
+
+    # Invalid credentials -> 401
+    bad_login = client.post("/api/auth/login", json={"username": "admin@factmatch.in", "password": "wrong"})
+    assert bad_login.status_code == 401
+
+    # Valid demo credentials -> token + user
+    ok_login = client.post("/api/auth/login", json={"username": "admin@factmatch.in", "password": "FactMatch@2026"})
+    assert ok_login.status_code == 200
+    login_data = ok_login.json()
+    assert login_data["authenticated"] is True
+    token = login_data["token"]
+
+    # Validate session via /api/auth/me
+    me_resp = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me_resp.status_code == 200
+    assert me_resp.json()["user"]["username"] == "admin@factmatch.in"
+
+    # Logout invalidates session
+    out_resp = client.post("/api/auth/logout", headers={"Authorization": f"Bearer {token}"})
+    assert out_resp.status_code == 200
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
     fc_resp = client.get("/api/fact-checks?language=English")
     assert fc_resp.status_code == 200

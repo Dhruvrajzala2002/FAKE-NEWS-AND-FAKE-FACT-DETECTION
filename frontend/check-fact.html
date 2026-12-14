@@ -13,7 +13,7 @@
         <img src="/assets/logo.svg" alt="FactMatch India Logo" />
         <div>
           <span class="brand-title">FactMatch India</span>
-          <span class="brand-subtitle">Multilingual Fact Detection</span>
+          <span class="brand-subtitle">Fact &amp; Fake News Retrieval</span>
         </div>
       </div>
       <nav class="sidebar-nav" aria-label="Main Navigation">
@@ -30,7 +30,7 @@
           <span class="health-dot" id="sidebarHealthDot"></span>
           <span id="sidebarHealthText">Checking status...</span>
         </div>
-        <div>SQLite + MiniLM-L12-v2</div>
+        <div>API Docs (/docs)</div>
       </div>
     </aside>
 
@@ -40,118 +40,217 @@
           <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Toggle Menu">&#9776;</button>
           <div>
             <h1 class="page-title">Check Fact</h1>
-            <p class="page-subtitle">Verify factual statements and browse indexed fact-check records in SQLite</p>
+            <p class="page-subtitle">Verify factual statements from text, screenshots (OCR), or reference URLs</p>
           </div>
+        </div>
+        <div class="topbar-actions">
+          <a class="btn btn-secondary btn-sm" href="/history.html">Search History</a>
         </div>
       </header>
 
       <main class="content-body">
-        <!-- Quick Fact Verification Card -->
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Verify a Fact Statement</h2>
-              <p class="card-subtitle">Match a factual statement directly against published fact-checks using MiniLM + TF-IDF</p>
-            </div>
-          </div>
-
-          <div id="factCheckError" class="alert alert-error hidden" role="alert"></div>
-
-          <form id="checkFactForm" novalidate>
-            <div class="quick-search-row">
-              <input
-                type="text"
-                id="factStatementInput"
-                class="form-control"
-                placeholder="Enter a factual claim or statement to verify..."
-                aria-label="Fact statement input"
-                required
-              />
-              <select id="factLangSelect" class="form-control" style="max-width: 170px;">
-                <option value="Auto">Auto-Detect</option>
-                <option value="English">English</option>
-                <option value="Hindi">Hindi</option>
-                <option value="Gujarati">Gujarati</option>
-                <option value="Hinglish">Hinglish</option>
-              </select>
-              <button type="submit" id="factVerifyBtn" class="btn btn-primary">Check Fact</button>
-            </div>
-          </form>
-
-          <div id="factInlineResult" class="hidden" style="margin-top: 18px; padding-top: 18px; border-top: 1px solid #e2e8f0;">
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <span id="factInlineStatus"></span>
-                <span id="factInlineVerdict"></span>
+        <div class="check-workspace-grid">
+          <!-- Left: Fact Verification Studio -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Fact Statement Verification</h2>
+                <p class="card-subtitle">Choose an input method to match facts against published fact-checks</p>
               </div>
-              <div style="display: flex; align-items: center; gap: 12px;">
-                <span style="font-size: 13px; color: #475569;">Matching Score: <strong id="factInlineScore">--</strong></span>
-                <a id="factInlineDetailLink" class="btn btn-secondary btn-sm" href="/result.html">Full Result</a>
-                <a class="btn btn-secondary btn-sm" href="/history.html">Search History</a>
+              <span class="badge badge-blue">MiniLM-L12-v2 + TF-IDF</span>
+            </div>
+
+            <div class="mode-segmented" role="tablist">
+              <button type="button" class="tab-btn active" data-mode="text">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+                <span>Paste Fact Statement</span>
+              </button>
+              <button type="button" class="tab-btn" data-mode="image">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                  <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+                <span>Upload Image (OCR)</span>
+              </button>
+              <button type="button" class="tab-btn" data-mode="url">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                </svg>
+                <span>Reference URL</span>
+              </button>
+            </div>
+
+            <div id="checkErrorAlert" class="alert alert-error hidden" role="alert"></div>
+
+            <form id="checkNewsForm" novalidate>
+              <!-- Text Input Panel -->
+              <div id="panelText" class="form-group">
+                <label class="form-label" for="claimTextInput">Factual Statement or Claim to Verify</label>
+                <textarea
+                  id="claimTextInput"
+                  class="form-control textarea-enhanced"
+                  placeholder="Enter a factual statement, government scheme claim, or health assertion here..."
+                ></textarea>
+                <div class="textarea-footer">
+                  <span id="claimCharCounter">0 characters • 0 words</span>
+                  <button type="button" id="clearTextBtn" class="link-btn hidden">Clear text</button>
+                </div>
+
+                <div class="sample-pills-row" style="align-items: center;">
+                  <span style="font-size: 12.5px; color: #64748b; margin-right: 4px;">Try sample fact:</span>
+                  <button type="button" class="pill-btn" data-sample-lang="English">Try English</button>
+                  <button type="button" class="pill-btn" data-sample-lang="Hindi">Try Hindi</button>
+                  <button type="button" class="pill-btn" data-sample-lang="Gujarati">Try Gujarati</button>
+                  <button type="button" class="pill-btn" data-sample-lang="Hinglish">Try Hinglish</button>
+                </div>
               </div>
-            </div>
-            <p id="factInlineExplanation" style="margin: 0; color: #334155;"></p>
-          </div>
-        </section>
 
-        <!-- Indexed Fact-Check Knowledge Base -->
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">Indexed Fact-Check Records (<span id="factCountLabel">--</span>)</h3>
-              <p class="card-subtitle">Live SQLite fact_checks table (sample records are clearly labeled as Demo)</p>
-            </div>
-          </div>
+              <!-- Image Upload Panel -->
+              <div id="panelImage" class="form-group hidden">
+                <label class="form-label" for="imageFileInput">Upload Image Containing Factual Claim</label>
+                <input
+                  type="file"
+                  id="imageFileInput"
+                  class="hidden"
+                  accept="image/png,image/jpeg,image/jpg,image/bmp,image/webp,image/tiff"
+                />
+                <div id="imageDropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload image via click or drag and drop">
+                  <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                  </svg>
+                  <p class="dropzone-title">Drag &amp; drop a screenshot or fact graphic here, or click to browse</p>
+                  <p class="dropzone-hint">Supports PNG, JPG, JPEG, WEBP, BMP, TIFF — OCR extracts text automatically</p>
+                </div>
 
-          <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
-            <input
-              type="text"
-              id="factFilterQuery"
-              class="form-control"
-              style="max-width: 320px;"
-              placeholder="Filter table below by keyword..."
-            />
-            <select id="factFilterLang" class="form-control" style="max-width: 180px;">
-              <option value="all">All Languages</option>
-              <option value="English">English</option>
-              <option value="Hindi">Hindi</option>
-              <option value="Gujarati">Gujarati</option>
-              <option value="Hinglish">Hinglish</option>
-            </select>
-            <select id="factFilterVerdict" class="form-control" style="max-width: 180px;">
-              <option value="all">All Verdicts</option>
-              <option value="False">False</option>
-              <option value="True">True</option>
-              <option value="Misleading">Misleading</option>
-            </select>
-          </div>
+                <div id="imagePreviewBox" class="image-preview-card hidden">
+                  <div class="image-preview-head">
+                    <span id="imageFileName"></span>
+                    <button type="button" id="removeImageBtn" class="btn btn-danger btn-sm">Remove Image</button>
+                  </div>
+                  <img id="imagePreviewImg" alt="Uploaded preview" style="max-height: 220px; max-width: 100%; border-radius: 6px; border: 1px solid #e2e8f0; display: block;" />
+                </div>
+              </div>
 
-          <div id="factRecordsEmpty" class="empty-state hidden">
-            No fact-check records match the selected filters.
-          </div>
+              <!-- URL Panel -->
+              <div id="panelUrl" class="form-group hidden">
+                <label class="form-label" for="articleUrlInput">Reference Article URL</label>
+                <input
+                  type="url"
+                  id="articleUrlInput"
+                  class="form-control"
+                  placeholder="https://example.com/fact-or-article"
+                />
+                <p style="margin: 8px 0 0; font-size: 12.5px; color: #64748b;">
+                  FactMatch India fetches the public page, extracts the main text, and checks it against published fact-checks.
+                </p>
+              </div>
 
-          <div id="factRecordsWrap" class="table-wrap hidden">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Fact-Check Claim</th>
-                  <th>Language</th>
-                  <th>Original Verdict</th>
-                  <th>Publisher</th>
-                  <th>Review Date</th>
-                  <th>Source</th>
-                </tr>
-              </thead>
-              <tbody id="factRecordsBody"></tbody>
-            </table>
+              <!-- Action Row -->
+              <div class="check-action-row">
+                <div style="min-width: 220px; flex: 1; max-width: 280px;">
+                  <label class="form-label" for="languageSelect">Statement Language</label>
+                  <select id="languageSelect" class="form-control">
+                    <option value="Auto">Auto-Detect (Recommended)</option>
+                    <option value="English">English</option>
+                    <option value="Hindi">Hindi</option>
+                    <option value="Gujarati">Gujarati</option>
+                    <option value="Hinglish">Hinglish</option>
+                  </select>
+                </div>
+
+                <div style="display: flex; gap: 10px; align-items: center;">
+                  <button type="button" id="resetCheckFormBtn" class="btn btn-secondary">Reset</button>
+                  <button type="submit" id="checkSubmitBtn" class="btn btn-primary">
+                    Check Fact
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <!-- Right: Live Pipeline & Verification Guidelines -->
+          <div>
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Verification Pipeline</h3>
+                  <p class="card-subtitle">Automated steps run on every submission</p>
+                </div>
+              </div>
+              <ul class="pipeline-list" id="pipelineStepsList">
+                <li class="pipeline-step active" data-step="1">
+                  <span class="pipeline-badge">1</span>
+                  <div class="pipeline-body">
+                    <div class="pipeline-head">
+                      <strong>Text &amp; OCR Extraction</strong>
+                      <span class="pipeline-tag">Ready</span>
+                    </div>
+                    <p class="pipeline-desc">Cleans text, extracts article content, or runs OCR on uploaded screenshots.</p>
+                  </div>
+                </li>
+                <li class="pipeline-step" data-step="2">
+                  <span class="pipeline-badge">2</span>
+                  <div class="pipeline-body">
+                    <div class="pipeline-head">
+                      <strong>Language &amp; Claim Detection</strong>
+                      <span class="pipeline-tag">Queued</span>
+                    </div>
+                    <p class="pipeline-desc">Identifies English, Hindi, Gujarati, or Hinglish and checks if text is a verifiable claim.</p>
+                  </div>
+                </li>
+                <li class="pipeline-step" data-step="3">
+                  <span class="pipeline-badge">3</span>
+                  <div class="pipeline-body">
+                    <div class="pipeline-head">
+                      <strong>Hybrid Similarity Retrieval</strong>
+                      <span class="pipeline-tag">Queued</span>
+                    </div>
+                    <p class="pipeline-desc">Scores against SQLite fact-checks using MiniLM embeddings + TF-IDF cosine similarity.</p>
+                  </div>
+                </li>
+                <li class="pipeline-step" data-step="4">
+                  <span class="pipeline-badge">4</span>
+                  <div class="pipeline-body">
+                    <div class="pipeline-head">
+                      <strong>Provenance &amp; History Log</strong>
+                      <span class="pipeline-tag">Queued</span>
+                    </div>
+                    <p class="pipeline-desc">Returns publisher verdict &amp; explanation (never fabricates truth) and saves to Search History.</p>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Verification Guidelines</h3>
+                  <p class="card-subtitle">Best practices for accurate retrieval</p>
+                </div>
+              </div>
+              <ul class="guide-list">
+                <li><span class="guide-dot"></span><span>Enter specific factual claims with key entities, dates, or numbers for higher match precision.</span></li>
+                <li><span class="guide-dot"></span><span>Similarity scores measure semantic + lexical overlap, not a probability that a fact is true.</span></li>
+                <li><span class="guide-dot"></span><span>All <strong>Check Fact</strong> submissions are saved automatically to <strong>Search History</strong>.</span></li>
+              </ul>
+            </section>
           </div>
-        </section>
+        </div>
       </main>
     </div>
   </div>
 
   <script src="/js/main.js"></script>
+  <script src="/js/verify-workspace.js"></script>
   <script src="/js/check-fact.js"></script>
 </body>
 </html>

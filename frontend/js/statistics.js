@@ -159,5 +159,11 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", loadStatistics);
+  document.addEventListener("DOMContentLoaded", function () {
+    loadStatistics();
+    const refreshBtn = document.getElementById("refreshStatsBtn");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", loadStatistics);
+    }
+  });
 })();

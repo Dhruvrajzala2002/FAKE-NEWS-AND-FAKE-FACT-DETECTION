@@ -54,6 +54,7 @@ class HybridFactCheckRetriever:
         self.records: list[dict[str, Any]] = []
         self.cleaned_claims: list[str] = []
         self.dense_embeddings: np.ndarray = np.zeros((0, 384), dtype=np.float32)
+        self.dense_available: bool = False
         self.tfidf_vectorizer: Optional[TfidfVectorizer] = None
         self.tfidf_matrix: np.ndarray = np.zeros((0, 0), dtype=np.float32)
 
@@ -64,10 +65,11 @@ class HybridFactCheckRetriever:
 
         if not self.cleaned_claims:
             self.dense_embeddings = np.zeros((0, 384), dtype=np.float32)
+            self.dense_available = False
             self.tfidf_matrix = np.zeros((0, 0), dtype=np.float32)
             return 0
 
-        # TF-IDF feature extraction (word + character n-grams support multilingual scripts)
+        # TF-IDF feature extraction (character n-grams support multilingual scripts)
         self.tfidf_vectorizer = TfidfVectorizer(
             analyzer="char_wb",
             ngram_range=(3, 5),
@@ -76,8 +78,13 @@ class HybridFactCheckRetriever:
         sparse_tfidf = self.tfidf_vectorizer.fit_transform(self.cleaned_claims)
         self.tfidf_matrix = normalize(sparse_tfidf, norm="l2").toarray().astype(np.float32)
 
-        # Multilingual SentenceTransformer embeddings
+        # Multilingual SentenceTransformer embeddings (if available locally or via HF API)
         self.dense_embeddings = self.embedder.encode(self.cleaned_claims)
+        self.dense_available = (
+            self.dense_embeddings.ndim == 2
+            and self.dense_embeddings.shape[0] == len(self.records)
+            and self.dense_embeddings.size > 0
+        )
         return len(self.records)
 
     def search(
@@ -107,13 +114,21 @@ class HybridFactCheckRetriever:
         lexical_scores = cosine_similarity_matrix(self.tfidf_matrix, q_tfidf)
 
         # 2. Multilingual dense embedding & NumPy cosine similarity
-        q_dense = self.embedder.encode([cleaned_query])[0]
-        semantic_scores = cosine_similarity_matrix(self.dense_embeddings, q_dense)
+        use_dense = False
+        semantic_scores = np.zeros_like(lexical_scores)
+        if self.dense_available:
+            q_dense_batch = self.embedder.encode([cleaned_query])
+            if q_dense_batch.ndim == 2 and q_dense_batch.shape[0] == 1 and q_dense_batch.size > 0:
+                semantic_scores = cosine_similarity_matrix(self.dense_embeddings, q_dense_batch[0])
+                use_dense = True
 
-        # 3. Hybrid ranking score
-        hybrid_scores = (
-            self.semantic_weight * semantic_scores + self.tfidf_weight * lexical_scores
-        )
+        # 3. Hybrid ranking score (or pure TF-IDF cosine fallback in slim serverless mode)
+        if use_dense:
+            hybrid_scores = self.semantic_weight * semantic_scores + self.tfidf_weight * lexical_scores
+        else:
+            hybrid_scores = lexical_scores
+            if threshold is None:
+                active_threshold = min(active_threshold, 0.36)
         hybrid_scores = np.clip(hybrid_scores, 0.0, 1.0)
 
         ranked_indices = np.argsort(-hybrid_scores)[: max(1, top_k)]

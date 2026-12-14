@@ -13,7 +13,7 @@
         <img src="/assets/logo.svg" alt="FactMatch India Logo" />
         <div>
           <span class="brand-title">FactMatch India</span>
-          <span class="brand-subtitle">Multilingual Fact Detection</span>
+          <span class="brand-subtitle">Fact &amp; Fake News Retrieval</span>
         </div>
       </div>
       <nav class="sidebar-nav" aria-label="Main Navigation">
@@ -30,7 +30,7 @@
           <span class="health-dot" id="sidebarHealthDot"></span>
           <span id="sidebarHealthText">Checking status...</span>
         </div>
-        <div>SQLite + MiniLM-L12-v2</div>
+        <div>API Docs (/docs)</div>
       </div>
     </aside>
 
@@ -44,6 +44,8 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <button type="button" id="copyResultBtn" class="btn btn-secondary btn-sm">Copy Summary</button>
+          <button type="button" id="printResultBtn" class="btn btn-secondary btn-sm">Print Report</button>
           <a class="btn btn-primary btn-sm" href="/check.html">Check Another Claim</a>
         </div>
       </header>
@@ -85,6 +87,9 @@
               <div class="meta-box">
                 <div class="meta-box-label">Matching Score (Not Truth Probability)</div>
                 <div class="meta-box-val" id="resSimilarityScore">--</div>
+                <div class="score-meter-track">
+                  <div class="score-meter-fill" id="resScoreMeterFill" style="width: 0%;"></div>
+                </div>
               </div>
               <div class="meta-box">
                 <div class="meta-box-label">Processing Time</div>
@@ -138,30 +143,6 @@
           <section id="noMatchPanel" class="card hidden">
             <div class="alert alert-warning" style="margin-bottom: 0;">
               <strong>No Reliable Match:</strong> <span id="noMatchMessageText">No published fact-check found. This does not mean the claim is true or false.</span>
-            </div>
-          </section>
-
-          <!-- Top Ranked Candidates -->
-          <section id="candidatesSection" class="card hidden">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Top Ranked Candidate Matches</h3>
-                <p class="card-subtitle">Hybrid ranking scores combining MiniLM embeddings and TF-IDF similarity</p>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Indexed Fact-Check Claim</th>
-                    <th>Language</th>
-                    <th>Original Verdict</th>
-                    <th>Publisher</th>
-                    <th>Matching Score</th>
-                  </tr>
-                </thead>
-                <tbody id="candidatesBody"></tbody>
-              </table>
             </div>
           </section>
         </div>

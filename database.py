@@ -17,11 +17,26 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _default_db_path() -> Path:
+    """Resolve default database path, using writable /tmp on serverless platforms like Vercel."""
+    env_path = os.getenv("DATABASE_PATH", "").strip()
+    if env_path:
+        return Path(env_path)
+    if os.getenv("VERCEL") or os.getenv("VERCEL_ENV") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        return Path("/tmp/factmatch.db")
+    return DEFAULT_DB_PATH
+
+
 def get_db_path(db_path: Optional[Path | str] = None) -> Path:
     """Resolve and ensure parent directory exists for the SQLite database path."""
-    path = Path(db_path) if db_path is not None else Path(os.getenv("DATABASE_PATH", str(DEFAULT_DB_PATH)))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+    path = Path(db_path) if db_path is not None else _default_db_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+    except OSError:
+        fallback = Path("/tmp/factmatch.db")
+        fallback.parent.mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 @contextmanager

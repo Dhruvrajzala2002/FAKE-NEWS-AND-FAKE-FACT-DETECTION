@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
@@ -27,6 +28,26 @@ FRONTEND_DIR = BASE_DIR / "frontend"
 # Application singleton state
 pipeline = FactMatchPipeline()
 
+# Temporary demo accounts (in-memory session tokens)
+TEMP_DEMO_USERS: dict[str, dict[str, str]] = {
+    "admin@factmatch.in": {
+        "password": os.getenv("DEMO_ADMIN_PASSWORD", "FactMatch@2026"),
+        "name": "Demo Admin",
+        "role": "Fact-Check Administrator",
+    },
+    "analyst@factmatch.in": {
+        "password": os.getenv("DEMO_ANALYST_PASSWORD", "demo123"),
+        "name": "Fact Analyst",
+        "role": "Verification Analyst",
+    },
+}
+TEMP_AUTH_SESSIONS: dict[str, dict[str, str]] = {}
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=120)
+    password: str = Field(..., min_length=3, max_length=120)
+
 
 class CheckRequest(BaseModel):
     text: Optional[str] = Field(default=None, description="News claim or message text to verify")
@@ -49,8 +70,12 @@ class FeedbackRequest(BaseModel):
     consent_given: bool = Field(..., description="User consent to store feedback in SQLite")
 
 
+_initialized = False
+
+
 def initialize_system(db_path: Optional[Path | str] = None, preload_model: bool = True) -> dict[str, Any]:
     """Initialize SQLite schema, sync fact-checks with Pandas, and build similarity index."""
+    global _initialized
     sync_summary = collector.sync_fact_checks_to_db(
         csv_path=BASE_DIR / "data" / "sample_factchecks.csv",
         db_path=db_path,
@@ -61,6 +86,7 @@ def initialize_system(db_path: Optional[Path | str] = None, preload_model: bool 
             pipeline.index_fact_checks(fact_checks)
         except Exception as exc:
             logger.warning("Failed to preload embedding index: %s", exc)
+    _initialized = True
     return sync_summary
 
 
@@ -92,9 +118,19 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def ensure_serverless_initialized(request: Request, call_next):
+    """Ensure SQLite and ML index are initialized even on serverless runtimes that skip lifespan."""
+    if not _initialized and request.url.path.startswith("/api/"):
+        initialize_system(preload_model=True)
+    return await call_next(request)
+
+
 def _ensure_index_ready() -> None:
     """Lazily build the ML index if not yet loaded."""
-    if pipeline.indexed_count == 0:
+    if not _initialized:
+        initialize_system(preload_model=True)
+    elif pipeline.indexed_count == 0:
         fact_checks = database.get_all_fact_checks()
         if fact_checks:
             pipeline.index_fact_checks(fact_checks)
@@ -119,6 +155,7 @@ def api_health() -> dict[str, Any]:
         },
         "ml_models": {
             "embedding_model": pipeline.embedder.model_name,
+            "embedding_mode": pipeline.embedder.backend_mode,
             "embedding_loaded": model_loaded,
             "embedding_error": model_error,
             "claim_classifier_ready": pipeline.classifier.is_ready,
@@ -422,6 +459,52 @@ def api_submit_feedback(payload: FeedbackRequest) -> dict[str, Any]:
     return {"saved": True, "feedback": saved}
 
 
+# --- Temporary Demo Authentication ---
+@app.post("/api/auth/login", tags=["Auth"])
+def api_login(payload: LoginRequest) -> dict[str, Any]:
+    """Authenticate against temporary demo accounts and issue a session token."""
+    username = payload.username.strip().lower()
+    user_rec = TEMP_DEMO_USERS.get(username)
+    if not user_rec or not secrets.compare_digest(payload.password, user_rec["password"]):
+        raise HTTPException(status_code=401, detail="Invalid email/username or password.")
+
+    token = secrets.token_urlsafe(32)
+    session_user = {
+        "username": username,
+        "name": user_rec["name"],
+        "role": user_rec["role"],
+    }
+    TEMP_AUTH_SESSIONS[token] = session_user
+    return {
+        "authenticated": True,
+        "token": token,
+        "user": session_user,
+    }
+
+
+@app.get("/api/auth/me", tags=["Auth"])
+def api_auth_me(request: Request) -> dict[str, Any]:
+    """Validate a temporary session token passed via Authorization: Bearer <token>."""
+    auth_header = request.headers.get("authorization") or ""
+    if not auth_header.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token.")
+    token = auth_header.split(" ", 1)[1].strip()
+    user = TEMP_AUTH_SESSIONS.get(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Session expired or invalid.")
+    return {"authenticated": True, "user": user}
+
+
+@app.post("/api/auth/logout", tags=["Auth"])
+def api_logout(request: Request) -> dict[str, Any]:
+    """Invalidate a temporary session token."""
+    auth_header = request.headers.get("authorization") or ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header.split(" ", 1)[1].strip()
+        TEMP_AUTH_SESSIONS.pop(token, None)
+    return {"authenticated": False, "logged_out": True}
+
+
 # --- Static Frontend Routes ---
 def _serve_page(filename: str) -> FileResponse:
     page_path = FRONTEND_DIR / filename
@@ -434,6 +517,12 @@ def _serve_page(filename: str) -> FileResponse:
 @app.get("/index.html", include_in_schema=False)
 def serve_dashboard() -> FileResponse:
     return _serve_page("index.html")
+
+
+@app.get("/login", include_in_schema=False)
+@app.get("/login.html", include_in_schema=False)
+def serve_login() -> FileResponse:
+    return _serve_page("login.html")
 
 
 @app.get("/check", include_in_schema=False)

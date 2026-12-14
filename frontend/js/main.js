@@ -80,7 +80,97 @@
     return data;
   }
 
+  const NAV_ICONS = {
+    "/index.html": '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="5" rx="1"></rect><rect x="14" y="12" width="7" height="9" rx="1"></rect><rect x="3" y="16" width="7" height="5" rx="1"></rect></svg>',
+    "/check.html": '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>',
+    "/check-fact.html": '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>',
+    "/result.html": '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>',
+    "/history.html": '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>',
+    "/statistics.html": '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>',
+    "/docs": '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>',
+  };
+
+  const TOKEN_KEY = "factmatch_auth_token";
+  const USER_KEY = "factmatch_auth_user";
+
+  function enforceTempLoginSession() {
+    const path = window.location.pathname || "/";
+    if (path === "/login" || path === "/login.html") return;
+
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) {
+      window.location.replace("/login.html");
+      return;
+    }
+
+    fetch("/api/auth/me", {
+      headers: { Authorization: "Bearer " + token },
+    })
+      .then(function (resp) {
+        if (!resp.ok) {
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(USER_KEY);
+          window.location.replace("/login.html");
+        }
+      })
+      .catch(function () {
+        // Ignore transient network errors
+      });
+  }
+
+  function renderSidebarUserSession() {
+    const footer = document.querySelector(".sidebar-footer");
+    if (!footer || document.getElementById("sidebarLogoutBtn")) return;
+
+    let displayName = "Demo User";
+    try {
+      const parsed = JSON.parse(localStorage.getItem(USER_KEY) || "null");
+      if (parsed && parsed.name) displayName = parsed.name;
+    } catch (_) {
+      displayName = "Demo User";
+    }
+
+    const row = document.createElement("div");
+    row.className = "sidebar-user-row";
+    row.innerHTML =
+      '<span class="sidebar-user-name">' + escapeHtml(displayName) + "</span>" +
+      '<button type="button" id="sidebarLogoutBtn" class="logout-btn">Logout</button>';
+    footer.appendChild(row);
+
+    const logoutBtn = document.getElementById("sidebarLogoutBtn");
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", async function () {
+        const token = localStorage.getItem(TOKEN_KEY);
+        try {
+          if (token) {
+            await fetch("/api/auth/logout", {
+              method: "POST",
+              headers: { Authorization: "Bearer " + token },
+            });
+          }
+        } catch (_) {
+          // Proceed with local cleanup even if request fails
+        }
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
+        window.location.replace("/login.html");
+      });
+    }
+  }
+
+  enforceTempLoginSession();
+
   function initSidebarAndHealth() {
+    renderSidebarUserSession();
+    document.querySelectorAll(".sidebar-nav .nav-link").forEach(function (link) {
+      if (link.querySelector("svg.nav-icon")) return;
+      const href = link.getAttribute("href") || "";
+      const iconSvg = NAV_ICONS[href];
+      if (iconSvg) {
+        link.insertAdjacentHTML("afterbegin", iconSvg);
+      }
+    });
+
     const menuBtn = document.getElementById("mobileMenuBtn");
     const sidebar = document.getElementById("sidebar");
     if (menuBtn && sidebar) {

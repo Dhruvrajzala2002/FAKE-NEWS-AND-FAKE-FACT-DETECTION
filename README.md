@@ -52,6 +52,7 @@ FAKE NEWS/
 │   ├── js/
 │   │   ├── main.js
 │   │   ├── analytics.js
+│   │   ├── verify-workspace.js
 │   │   ├── check.js
 │   │   ├── check-fact.js
 │   │   ├── result.js

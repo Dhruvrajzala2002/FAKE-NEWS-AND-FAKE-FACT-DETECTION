@@ -13,7 +13,7 @@
         <img src="/assets/logo.svg" alt="FactMatch India Logo" />
         <div>
           <span class="brand-title">FactMatch India</span>
-          <span class="brand-subtitle">Multilingual Fact Detection</span>
+          <span class="brand-subtitle">Fact &amp; Fake News Retrieval</span>
         </div>
       </div>
       <nav class="sidebar-nav" aria-label="Main Navigation">
@@ -30,7 +30,7 @@
           <span class="health-dot" id="sidebarHealthDot"></span>
           <span id="sidebarHealthText">Checking status...</span>
         </div>
-        <div>SQLite + MiniLM-L12-v2</div>
+        <div>API Docs (/docs)</div>
       </div>
     </aside>
 
@@ -43,10 +43,14 @@
             <p class="page-subtitle">Live SQLite database metrics and system health</p>
           </div>
         </div>
+        <div class="topbar-actions">
+          <button type="button" id="refreshStatsBtn" class="btn btn-secondary btn-sm">Refresh</button>
+          <a class="btn btn-primary btn-sm" href="/check.html">Check News</a>
+        </div>
       </header>
 
       <main class="content-body">
-        <section class="kpi-grid">
+        <section class="kpi-grid-6">
           <div class="kpi-card">
             <div class="kpi-label">Total Searches</div>
             <div class="kpi-value" id="statTotalSearches">--</div>

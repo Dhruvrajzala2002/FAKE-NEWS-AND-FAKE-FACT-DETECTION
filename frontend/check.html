@@ -13,7 +13,7 @@
         <img src="/assets/logo.svg" alt="FactMatch India Logo" />
         <div>
           <span class="brand-title">FactMatch India</span>
-          <span class="brand-subtitle">Multilingual Fact Detection</span>
+          <span class="brand-subtitle">Fact &amp; Fake News Retrieval</span>
         </div>
       </div>
       <nav class="sidebar-nav" aria-label="Main Navigation">
@@ -30,7 +30,7 @@
           <span class="health-dot" id="sidebarHealthDot"></span>
           <span id="sidebarHealthText">Checking status...</span>
         </div>
-        <div>SQLite + MiniLM-L12-v2</div>
+        <div>API Docs (/docs)</div>
       </div>
     </aside>
 
@@ -40,87 +40,217 @@
           <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Toggle Menu">&#9776;</button>
           <div>
             <h1 class="page-title">Check News</h1>
-            <p class="page-subtitle">Submit text, an image screenshot, or an article URL for fact-check matching</p>
+            <p class="page-subtitle">Verify news claims from text, screenshots (OCR), or article URLs</p>
           </div>
+        </div>
+        <div class="topbar-actions">
+          <a class="btn btn-secondary btn-sm" href="/history.html">Search History</a>
         </div>
       </header>
 
       <main class="content-body">
-        <div class="card">
-          <div class="tabs" role="tablist">
-            <button type="button" class="tab-btn active" data-mode="text">Paste Text / Claim</button>
-            <button type="button" class="tab-btn" data-mode="image">Upload Image (OCR)</button>
-            <button type="button" class="tab-btn" data-mode="url">Article URL</button>
+        <div class="check-workspace-grid">
+          <!-- Left: News Verification Studio -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">News Claim Verification</h2>
+                <p class="card-subtitle">Choose an input method to match news against published fact-checks</p>
+              </div>
+              <span class="badge badge-blue">MiniLM-L12-v2 + TF-IDF</span>
+            </div>
+
+            <div class="mode-segmented" role="tablist">
+              <button type="button" class="tab-btn active" data-mode="text">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="16" y1="13" x2="8" y2="13"></line>
+                  <line x1="16" y1="17" x2="8" y2="17"></line>
+                </svg>
+                <span>Paste Text / Claim</span>
+              </button>
+              <button type="button" class="tab-btn" data-mode="image">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                  <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                  <polyline points="21 15 16 10 5 21"></polyline>
+                </svg>
+                <span>Upload Image (OCR)</span>
+              </button>
+              <button type="button" class="tab-btn" data-mode="url">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                </svg>
+                <span>Article URL</span>
+              </button>
+            </div>
+
+            <div id="checkErrorAlert" class="alert alert-error hidden" role="alert"></div>
+
+            <form id="checkNewsForm" novalidate>
+              <!-- Text Input Panel -->
+              <div id="panelText" class="form-group">
+                <label class="form-label" for="claimTextInput">News Claim or Suspicious Message</label>
+                <textarea
+                  id="claimTextInput"
+                  class="form-control textarea-enhanced"
+                  placeholder="Paste a WhatsApp forward, social media headline, or news claim here..."
+                ></textarea>
+                <div class="textarea-footer">
+                  <span id="claimCharCounter">0 characters • 0 words</span>
+                  <button type="button" id="clearTextBtn" class="link-btn hidden">Clear text</button>
+                </div>
+
+                <div class="sample-pills-row" style="align-items: center;">
+                  <span style="font-size: 12.5px; color: #64748b; margin-right: 4px;">Try sample news:</span>
+                  <button type="button" class="pill-btn" data-sample-lang="English">Try English</button>
+                  <button type="button" class="pill-btn" data-sample-lang="Hindi">Try Hindi</button>
+                  <button type="button" class="pill-btn" data-sample-lang="Gujarati">Try Gujarati</button>
+                  <button type="button" class="pill-btn" data-sample-lang="Hinglish">Try Hinglish</button>
+                </div>
+              </div>
+
+              <!-- Image Upload Panel -->
+              <div id="panelImage" class="form-group hidden">
+                <label class="form-label" for="imageFileInput">Upload Image Containing News Text</label>
+                <input
+                  type="file"
+                  id="imageFileInput"
+                  class="hidden"
+                  accept="image/png,image/jpeg,image/jpg,image/bmp,image/webp,image/tiff"
+                />
+                <div id="imageDropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload image via click or drag and drop">
+                  <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="17 8 12 3 7 8"></polyline>
+                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                  </svg>
+                  <p class="dropzone-title">Drag &amp; drop a news screenshot here, or click to browse</p>
+                  <p class="dropzone-hint">Supports PNG, JPG, JPEG, WEBP, BMP, TIFF — OCR extracts text automatically</p>
+                </div>
+
+                <div id="imagePreviewBox" class="image-preview-card hidden">
+                  <div class="image-preview-head">
+                    <span id="imageFileName"></span>
+                    <button type="button" id="removeImageBtn" class="btn btn-danger btn-sm">Remove Image</button>
+                  </div>
+                  <img id="imagePreviewImg" alt="Uploaded preview" style="max-height: 220px; max-width: 100%; border-radius: 6px; border: 1px solid #e2e8f0; display: block;" />
+                </div>
+              </div>
+
+              <!-- URL Panel -->
+              <div id="panelUrl" class="form-group hidden">
+                <label class="form-label" for="articleUrlInput">News Article URL</label>
+                <input
+                  type="url"
+                  id="articleUrlInput"
+                  class="form-control"
+                  placeholder="https://example.com/news-article"
+                />
+                <p style="margin: 8px 0 0; font-size: 12.5px; color: #64748b;">
+                  FactMatch India fetches the public article page, extracts the headline and body text, and matches it against indexed fact-checks.
+                </p>
+              </div>
+
+              <!-- Action Row -->
+              <div class="check-action-row">
+                <div style="min-width: 220px; flex: 1; max-width: 280px;">
+                  <label class="form-label" for="languageSelect">Claim Language</label>
+                  <select id="languageSelect" class="form-control">
+                    <option value="Auto">Auto-Detect (Recommended)</option>
+                    <option value="English">English</option>
+                    <option value="Hindi">Hindi</option>
+                    <option value="Gujarati">Gujarati</option>
+                    <option value="Hinglish">Hinglish</option>
+                  </select>
+                </div>
+
+                <div style="display: flex; gap: 10px; align-items: center;">
+                  <button type="button" id="resetCheckFormBtn" class="btn btn-secondary">Reset</button>
+                  <button type="submit" id="checkSubmitBtn" class="btn btn-primary">
+                    Check News
+                  </button>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <!-- Right: Live Pipeline & Verification Guidelines -->
+          <div>
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Verification Pipeline</h3>
+                  <p class="card-subtitle">Automated steps run on every submission</p>
+                </div>
+              </div>
+              <ul class="pipeline-list" id="pipelineStepsList">
+                <li class="pipeline-step active" data-step="1">
+                  <span class="pipeline-badge">1</span>
+                  <div class="pipeline-body">
+                    <div class="pipeline-head">
+                      <strong>Text &amp; OCR Extraction</strong>
+                      <span class="pipeline-tag">Ready</span>
+                    </div>
+                    <p class="pipeline-desc">Cleans text, extracts article content, or runs OCR on uploaded screenshots.</p>
+                  </div>
+                </li>
+                <li class="pipeline-step" data-step="2">
+                  <span class="pipeline-badge">2</span>
+                  <div class="pipeline-body">
+                    <div class="pipeline-head">
+                      <strong>Language &amp; Claim Detection</strong>
+                      <span class="pipeline-tag">Queued</span>
+                    </div>
+                    <p class="pipeline-desc">Identifies English, Hindi, Gujarati, or Hinglish and checks if text is a verifiable claim.</p>
+                  </div>
+                </li>
+                <li class="pipeline-step" data-step="3">
+                  <span class="pipeline-badge">3</span>
+                  <div class="pipeline-body">
+                    <div class="pipeline-head">
+                      <strong>Hybrid Similarity Retrieval</strong>
+                      <span class="pipeline-tag">Queued</span>
+                    </div>
+                    <p class="pipeline-desc">Scores against SQLite fact-checks using MiniLM embeddings + TF-IDF cosine similarity.</p>
+                  </div>
+                </li>
+                <li class="pipeline-step" data-step="4">
+                  <span class="pipeline-badge">4</span>
+                  <div class="pipeline-body">
+                    <div class="pipeline-head">
+                      <strong>Provenance &amp; History Log</strong>
+                      <span class="pipeline-tag">Queued</span>
+                    </div>
+                    <p class="pipeline-desc">Returns publisher verdict &amp; explanation (never fabricates truth) and saves to Search History.</p>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
+            <section class="card">
+              <div class="card-header">
+                <div>
+                  <h3 class="card-title">Verification Guidelines</h3>
+                  <p class="card-subtitle">Best practices for accurate retrieval</p>
+                </div>
+              </div>
+              <ul class="guide-list">
+                <li><span class="guide-dot"></span><span>Paste complete sentences or headlines rather than single words for stronger semantic matching.</span></li>
+                <li><span class="guide-dot"></span><span>Similarity scores measure textual overlap with published checks, not a probability of truth.</span></li>
+                <li><span class="guide-dot"></span><span>All <strong>Check News</strong> submissions are saved automatically to <strong>Search History</strong>.</span></li>
+              </ul>
+            </section>
           </div>
-
-          <div id="checkErrorAlert" class="alert alert-error hidden" role="alert"></div>
-
-          <form id="checkNewsForm" novalidate>
-            <!-- Text Input Panel -->
-            <div id="panelText" class="form-group">
-              <label class="form-label" for="claimTextInput">News Claim or Suspicious Message</label>
-              <textarea
-                id="claimTextInput"
-                class="form-control"
-                placeholder="Paste a WhatsApp forward, social media headline, or news claim here..."
-              ></textarea>
-              <div style="margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-                <span style="font-size: 12.5px; color: #64748b;">Try sample claim:</span>
-                <button type="button" class="btn btn-secondary btn-sm" data-sample-lang="English">Try English</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-sample-lang="Hindi">Try Hindi</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-sample-lang="Gujarati">Try Gujarati</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-sample-lang="Hinglish">Try Hinglish</button>
-              </div>
-            </div>
-
-            <!-- Image Upload Panel -->
-            <div id="panelImage" class="form-group hidden">
-              <label class="form-label" for="imageFileInput">Upload Image Containing News Text</label>
-              <input
-                type="file"
-                id="imageFileInput"
-                class="form-control"
-                accept="image/png,image/jpeg,image/jpg,image/bmp,image/webp,image/tiff"
-              />
-              <div id="imagePreviewBox" class="hidden" style="margin-top: 12px;">
-                <p id="imageFileName" style="font-size: 13px; color: #475569; margin: 0 0 8px;"></p>
-                <img id="imagePreviewImg" alt="Uploaded preview" style="max-height: 220px; border-radius: 8px; border: 1px solid #e2e8f0;" />
-              </div>
-            </div>
-
-            <!-- URL Panel -->
-            <div id="panelUrl" class="form-group hidden">
-              <label class="form-label" for="articleUrlInput">News Article URL</label>
-              <input
-                type="url"
-                id="articleUrlInput"
-                class="form-control"
-                placeholder="https://example.com/news-article"
-              />
-            </div>
-
-            <!-- Language Selection -->
-            <div class="form-group" style="max-width: 320px;">
-              <label class="form-label" for="languageSelect">Claim Language</label>
-              <select id="languageSelect" class="form-control">
-                <option value="Auto">Auto-Detect</option>
-                <option value="English">English</option>
-                <option value="Hindi">Hindi</option>
-                <option value="Gujarati">Gujarati</option>
-                <option value="Hinglish">Hinglish</option>
-              </select>
-            </div>
-
-            <button type="submit" id="checkSubmitBtn" class="btn btn-primary">
-              Check News
-            </button>
-          </form>
         </div>
       </main>
     </div>
   </div>
 
   <script src="/js/main.js"></script>
+  <script src="/js/verify-workspace.js"></script>
   <script src="/js/check.js"></script>
 </body>
 </html>

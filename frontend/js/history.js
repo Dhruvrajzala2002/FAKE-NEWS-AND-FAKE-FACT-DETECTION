@@ -14,12 +14,14 @@
   } = window.FactMatch;
 
   async function loadHistory() {
+    const query = ((document.getElementById("filterQuery") || {}).value || "").trim().toLowerCase();
     const source = (document.getElementById("filterSource") || {}).value || "all";
     const lang = (document.getElementById("filterLanguage") || {}).value || "all";
     const status = (document.getElementById("filterStatus") || {}).value || "all";
     const tbody = document.getElementById("historyBody");
     const tableWrap = document.getElementById("historyTableWrap");
     const emptyEl = document.getElementById("historyEmpty");
+    const countBadge = document.getElementById("historyCountBadge");
 
     const qs = new URLSearchParams({ limit: "100" });
     if (source !== "all") qs.set("source", source);
@@ -28,7 +30,20 @@
 
     try {
       const data = await apiFetch("/api/history?" + qs.toString());
-      const items = data.items || [];
+      let items = data.items || [];
+      if (query) {
+        items = items.filter(function (item) {
+          return (
+            (item.submitted_claim || "").toLowerCase().includes(query) ||
+            (item.search_code || "").toLowerCase().includes(query) ||
+            (item.matched_verdict || "").toLowerCase().includes(query)
+          );
+        });
+      }
+
+      if (countBadge) {
+        countBadge.textContent = items.length + (items.length === 1 ? " record" : " records");
+      }
 
       if (!items.length) {
         if (tableWrap) tableWrap.classList.add("hidden");
@@ -77,12 +92,14 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
+    const queryInput = document.getElementById("filterQuery");
     const sourceSel = document.getElementById("filterSource");
     const langSel = document.getElementById("filterLanguage");
     const statusSel = document.getElementById("filterStatus");
     const refreshBtn = document.getElementById("refreshHistoryBtn");
     const tbody = document.getElementById("historyBody");
 
+    if (queryInput) queryInput.addEventListener("input", loadHistory);
     if (sourceSel) sourceSel.addEventListener("change", loadHistory);
     if (langSel) langSel.addEventListener("change", loadHistory);
     if (statusSel) statusSel.addEventListener("change", loadHistory);

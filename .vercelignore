@@ -1,0 +1,16 @@
+.venv/
+venv/
+.git/
+.github/
+tests/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+*.db
+*.sqlite
+*.sqlite3
+data/factmatch.db
+build prompt.docx
+.env

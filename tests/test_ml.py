@@ -107,3 +107,32 @@ def test_retrieval_and_evaluation_metrics():
     assert non_claim_res["match_status"] == "Not a Claim"
     assert non_claim_res["is_claim"] is False
     assert NO_MATCH_MESSAGE in non_claim_res["message"]
+
+
+def test_serverless_lexical_fallback_mode(monkeypatch):
+    import ml.embeddings as emb_mod
+
+    monkeypatch.setattr(emb_mod, "SentenceTransformer", None)
+    monkeypatch.delenv("HF_API_TOKEN", raising=False)
+
+    df = collector.load_local_dataset("data/sample_factchecks.csv")
+    records = []
+    for idx, row in enumerate(df.to_dict(orient="records"), start=1):
+        row["id"] = idx
+        records.append(row)
+
+    pipe = FactMatchPipeline()
+    assert pipe.embedder.backend_mode == "tfidf-lexical-fallback"
+    assert pipe.index_fact_checks(records) == len(records)
+    assert pipe.retriever.dense_available is False
+
+    matched = pipe.run(
+        text="RBI has announced that Rs 500 notes without the star symbol are fake and discontinued."
+    )
+    assert matched["match_status"] == "Matched"
+    assert matched["matched_fact_check"]["fact_check_id"] == 1
+
+    unmatched = pipe.run(
+        text="Local municipal cricket tournament postponed due to heavy monsoon rain in Pune."
+    )
+    assert unmatched["match_status"] == "No Match"

@@ -13,7 +13,7 @@
         <img src="/assets/logo.svg" alt="FactMatch India Logo" />
         <div>
           <span class="brand-title">FactMatch India</span>
-          <span class="brand-subtitle">Multilingual Fact Detection</span>
+          <span class="brand-subtitle">Fact &amp; Fake News Retrieval</span>
         </div>
       </div>
       <nav class="sidebar-nav" aria-label="Main Navigation">
@@ -30,7 +30,7 @@
           <span class="health-dot" id="sidebarHealthDot"></span>
           <span id="sidebarHealthText">Checking status...</span>
         </div>
-        <div>SQLite + MiniLM-L12-v2</div>
+        <div>API Docs (/docs)</div>
       </div>
     </aside>
 
@@ -44,39 +44,47 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <span id="historyCountBadge" class="badge badge-slate">0 records</span>
           <button type="button" id="refreshHistoryBtn" class="btn btn-secondary btn-sm">Refresh</button>
+          <a class="btn btn-primary btn-sm" href="/check.html">Check News</a>
         </div>
       </header>
 
       <main class="content-body">
         <section class="card">
-          <div style="display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 18px;">
-            <div>
-              <label class="form-label" for="filterSource">Source</label>
-              <select id="filterSource" class="form-control">
-                <option value="all">All Sources</option>
-                <option value="Check News">Check News</option>
-                <option value="Check Fact">Check Fact</option>
-              </select>
-            </div>
-            <div>
-              <label class="form-label" for="filterLanguage">Language</label>
-              <select id="filterLanguage" class="form-control">
-                <option value="all">All Languages</option>
-                <option value="English">English</option>
-                <option value="Hindi">Hindi</option>
-                <option value="Gujarati">Gujarati</option>
-                <option value="Hinglish">Hinglish</option>
-              </select>
-            </div>
-            <div>
-              <label class="form-label" for="filterStatus">Result Status</label>
-              <select id="filterStatus" class="form-control">
-                <option value="all">All Statuses</option>
-                <option value="Matched">Matched</option>
-                <option value="No Match">No Match</option>
-                <option value="Not a Claim">Not a Claim</option>
-              </select>
+          <div class="table-toolbar" style="margin-bottom: 18px; align-items: flex-end;">
+            <div class="table-toolbar-inputs">
+              <div style="min-width: 220px; flex: 1; max-width: 280px;">
+                <label class="form-label" for="filterQuery">Search</label>
+                <input type="text" id="filterQuery" class="form-control" placeholder="Search claim text, ID, or verdict..." />
+              </div>
+              <div>
+                <label class="form-label" for="filterSource">Source</label>
+                <select id="filterSource" class="form-control">
+                  <option value="all">All Sources</option>
+                  <option value="Check News">Check News</option>
+                  <option value="Check Fact">Check Fact</option>
+                </select>
+              </div>
+              <div>
+                <label class="form-label" for="filterLanguage">Language</label>
+                <select id="filterLanguage" class="form-control">
+                  <option value="all">All Languages</option>
+                  <option value="English">English</option>
+                  <option value="Hindi">Hindi</option>
+                  <option value="Gujarati">Gujarati</option>
+                  <option value="Hinglish">Hinglish</option>
+                </select>
+              </div>
+              <div>
+                <label class="form-label" for="filterStatus">Result Status</label>
+                <select id="filterStatus" class="form-control">
+                  <option value="all">All Statuses</option>
+                  <option value="Matched">Matched</option>
+                  <option value="No Match">No Match</option>
+                  <option value="Not a Claim">Not a Claim</option>
+                </select>
+              </div>
             </div>
           </div>
 
