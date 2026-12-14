@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: factmatch-india
+    runtime: docker
+    plan: free
+    envVars:
+      - key: PORT
+        value: 10000
+      - key: DATABASE_PATH
+        value: data/factmatch.db
+      - key: EMBEDDING_MODEL_NAME
+        value: paraphrase-multilingual-MiniLM-L12-v2
+      - key: SIMILARITY_THRESHOLD
+        value: "0.55"

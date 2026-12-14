@@ -35,6 +35,8 @@ FAKE NEWS/
 ├── database.py
 ├── collector.py
 ├── requirements.txt
+├── Dockerfile
+├── render.yaml
 ├── .env.example
 ├── README.md
 ├── .gitignore
@@ -119,6 +121,17 @@ FAKE NEWS/
    - Check Fact: `http://127.0.0.1:8000/check-fact.html`
    - Search History: `http://127.0.0.1:8000/history.html`
    - Interactive Swagger API Docs: `http://127.0.0.1:8000/docs`
+
+## Deploying Live from GitHub
+
+> **Important:** GitHub Pages (`github.io`) only serves static HTML/CSS/JS files and cannot run Python, FastAPI, SQLite, or `paraphrase-multilingual-MiniLM-L12-v2`. To host the full application live, deploy this repository using the included `Dockerfile` or `render.yaml`:
+
+- **Hugging Face Spaces (Free Docker Space — recommended for ML models):**
+  1. Create a new Space on https://huggingface.co/spaces using the **Docker** SDK.
+  2. Connect or push this GitHub repository; it uses the included `Dockerfile` automatically on port `7860` (`PORT` env).
+- **Render (`render.yaml`):**
+  1. Create a new **Blueprint** or **Web Service** on https://render.com connected to your GitHub repository.
+  2. Render automatically reads `render.yaml` (or `Dockerfile`) to build and serve FastAPI live.
 
 ## Running Tests
 
