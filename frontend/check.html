@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Check News | FactMatch India</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <img src="/assets/logo.svg" alt="FactMatch India Logo" />
+        <div>
+          <span class="brand-title">FactMatch India</span>
+          <span class="brand-subtitle">Multilingual Fact Detection</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav" aria-label="Main Navigation">
+        <a class="nav-link" href="/index.html">Dashboard</a>
+        <a class="nav-link active" href="/check.html">Check News</a>
+        <a class="nav-link" href="/check-fact.html">Check Fact</a>
+        <a class="nav-link" href="/result.html">Results</a>
+        <a class="nav-link" href="/history.html">Search History</a>
+        <a class="nav-link" href="/statistics.html">Statistics</a>
+        <a class="nav-link" href="/docs" target="_blank" rel="noopener">API Docs</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="health-pill">
+          <span class="health-dot" id="sidebarHealthDot"></span>
+          <span id="sidebarHealthText">Checking status...</span>
+        </div>
+        <div>SQLite + MiniLM-L12-v2</div>
+      </div>
+    </aside>
+
+    <div class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Toggle Menu">&#9776;</button>
+          <div>
+            <h1 class="page-title">Check News</h1>
+            <p class="page-subtitle">Submit text, an image screenshot, or an article URL for fact-check matching</p>
+          </div>
+        </div>
+      </header>
+
+      <main class="content-body">
+        <div class="card">
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab-btn active" data-mode="text">Paste Text / Claim</button>
+            <button type="button" class="tab-btn" data-mode="image">Upload Image (OCR)</button>
+            <button type="button" class="tab-btn" data-mode="url">Article URL</button>
+          </div>
+
+          <div id="checkErrorAlert" class="alert alert-error hidden" role="alert"></div>
+
+          <form id="checkNewsForm" novalidate>
+            <!-- Text Input Panel -->
+            <div id="panelText" class="form-group">
+              <label class="form-label" for="claimTextInput">News Claim or Suspicious Message</label>
+              <textarea
+                id="claimTextInput"
+                class="form-control"
+                placeholder="Paste a WhatsApp forward, social media headline, or news claim here..."
+              ></textarea>
+              <div style="margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                <span style="font-size: 12.5px; color: #64748b;">Try sample claim:</span>
+                <button type="button" class="btn btn-secondary btn-sm" data-sample-lang="English">Try English</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-sample-lang="Hindi">Try Hindi</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-sample-lang="Gujarati">Try Gujarati</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-sample-lang="Hinglish">Try Hinglish</button>
+              </div>
+            </div>
+
+            <!-- Image Upload Panel -->
+            <div id="panelImage" class="form-group hidden">
+              <label class="form-label" for="imageFileInput">Upload Image Containing News Text</label>
+              <input
+                type="file"
+                id="imageFileInput"
+                class="form-control"
+                accept="image/png,image/jpeg,image/jpg,image/bmp,image/webp,image/tiff"
+              />
+              <div id="imagePreviewBox" class="hidden" style="margin-top: 12px;">
+                <p id="imageFileName" style="font-size: 13px; color: #475569; margin: 0 0 8px;"></p>
+                <img id="imagePreviewImg" alt="Uploaded preview" style="max-height: 220px; border-radius: 8px; border: 1px solid #e2e8f0;" />
+              </div>
+            </div>
+
+            <!-- URL Panel -->
+            <div id="panelUrl" class="form-group hidden">
+              <label class="form-label" for="articleUrlInput">News Article URL</label>
+              <input
+                type="url"
+                id="articleUrlInput"
+                class="form-control"
+                placeholder="https://example.com/news-article"
+              />
+            </div>
+
+            <!-- Language Selection -->
+            <div class="form-group" style="max-width: 320px;">
+              <label class="form-label" for="languageSelect">Claim Language</label>
+              <select id="languageSelect" class="form-control">
+                <option value="Auto">Auto-Detect</option>
+                <option value="English">English</option>
+                <option value="Hindi">Hindi</option>
+                <option value="Gujarati">Gujarati</option>
+                <option value="Hinglish">Hinglish</option>
+              </select>
+            </div>
+
+            <button type="submit" id="checkSubmitBtn" class="btn btn-primary">
+              Check News
+            </button>
+          </form>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/main.js"></script>
+  <script src="/js/check.js"></script>
+</body>
+</html>

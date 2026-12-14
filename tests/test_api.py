@@ -1,0 +1,209 @@
+"""Integration tests for FastAPI endpoints and served HTML pages."""
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+import database
+import main
+
+
+def _setup_isolated_app(tmp_path: Path):
+    db_file = tmp_path / "api_test.db"
+    database.DEFAULT_DB_PATH = db_file
+    import os
+    os.environ["DATABASE_PATH"] = str(db_file)
+    main.initialize_system(db_path=db_file, preload_model=True)
+    return TestClient(main.app)
+
+
+def test_health_and_frontend_routes(tmp_path: Path):
+    client = _setup_isolated_app(tmp_path)
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    body = health.json()
+    assert body["status"] == "healthy"
+    assert body["database"]["status"] == "connected"
+    assert body["dataset"]["indexed_records"] >= 30
+
+    for route in ["/", "/check.html", "/check-fact.html", "/result.html", "/history.html", "/statistics.html", "/docs"]:
+        resp = client.get(route)
+        assert resp.status_code == 200
+
+    fc_resp = client.get("/api/fact-checks?language=English")
+    assert fc_resp.status_code == 200
+    assert fc_resp.json()["count"] >= 5
+
+
+def test_check_match_no_match_history_and_delete(tmp_path: Path):
+    client = _setup_isolated_app(tmp_path)
+
+    # 1. Matched claim WITH consent
+    r1 = client.post(
+        "/api/check",
+        json={
+            "text": "RBI has announced that Rs 500 notes without the star symbol are fake and discontinued.",
+            "language": "English",
+            "consent_save": True,
+        },
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["match_status"] == "Matched"
+    assert d1["matched_fact_check"] is not None
+    assert d1["similarity_score"] >= 0.55
+
+    # 2. Unrelated claim WITHOUT consent (privacy default) from Check Fact
+    r2 = client.post(
+        "/api/check",
+        json={
+            "text": "The city library will extend evening reading room hours until 10 PM on weekdays.",
+            "consent_save": False,
+            "search_source": "Check Fact",
+        },
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["match_status"] == "No Match"
+    assert d2["search_source"] == "Check Fact"
+    assert "No published fact-check found. This does not mean the claim is true or false." in d2["message"]
+
+    # Check SQLite history respects privacy and source filtering
+    hist = client.get("/api/history").json()
+    assert hist["count"] == 2
+    by_id = {item["id"]: item for item in hist["items"]}
+    assert by_id[d1["search_id"]]["submitted_claim"] is not None
+    assert by_id[d1["search_id"]]["search_source"] == "Check News"
+    assert by_id[d2["search_id"]]["submitted_claim"] is None
+    assert by_id[d2["search_id"]]["search_source"] == "Check Fact"
+
+    cf_hist = client.get("/api/history?source=Check+Fact").json()
+    assert cf_hist["count"] == 1
+    assert cf_hist["items"][0]["id"] == d2["search_id"]
+
+    # Statistics reflect 2 real searches
+    stats = client.get("/api/statistics").json()
+    assert stats["total_searches"] == 2
+    assert stats["verified_matches"] == 1
+    assert stats["no_matches"] == 1
+    assert stats["weekly_trend"]["current_7_days"] == 2
+
+    # Activities recorded for searches
+    acts = client.get("/api/activities?limit=10").json()
+    assert acts["count"] >= 4
+
+    # Delete search history entry
+    del_resp = client.delete(f"/api/history/{d1['search_id']}")
+    assert del_resp.status_code == 200
+    assert client.get(f"/api/history/{d1['search_id']}").status_code == 404
+
+
+def test_validation_and_feedback_endpoints(tmp_path: Path):
+    client = _setup_isolated_app(tmp_path)
+
+    # Empty check input -> 400
+    bad = client.post("/api/check", json={"text": ""})
+    assert bad.status_code == 400
+
+    # Feedback without consent -> 400
+    fb_no_consent = client.post(
+        "/api/feedback",
+        json={
+            "category": "General",
+            "rating": 5,
+            "message": "Testing feedback without consent.",
+            "consent_given": False,
+        },
+    )
+    assert fb_no_consent.status_code == 400
+
+    # Feedback with consent -> 201
+    fb_ok = client.post(
+        "/api/feedback",
+        json={
+            "name": "Tester",
+            "category": "UI/UX",
+            "rating": 5,
+            "message": "Clean navy and white SaaS dashboard!",
+            "consent_given": True,
+        },
+    )
+    assert fb_ok.status_code == 201
+    assert fb_ok.json()["saved"] is True
+
+
+def test_analytics_endpoints_empty_and_populated(tmp_path: Path):
+    client = _setup_isolated_app(tmp_path)
+
+    # Chart.js local bundle is served cleanly
+    assert client.get("/js/vendor/chart.umd.min.js").status_code == 200
+
+    # Empty database state checks
+    empty_sum = client.get("/api/analytics/summary").json()
+    assert empty_sum["total_searches"] == 0
+    assert empty_sum["avg_processing_time_ms"] is None
+
+    empty_daily = client.get("/api/analytics/daily-activity?days=7").json()
+    assert empty_daily["has_data"] is False
+    assert len(empty_daily["series"]) == 7
+
+    assert client.get("/api/analytics/daily-activity?days=14").status_code == 400
+    assert client.get("/api/analytics/verification-distribution").json()["has_data"] is False
+    assert client.get("/api/analytics/language-distribution").json()["has_data"] is False
+    assert client.get("/api/analytics/verification-performance").json()["has_data"] is False
+
+    # Populate 2 searches: 1 False match (English) + 1 No Match (Hinglish)
+    client.post(
+        "/api/check",
+        json={
+            "text": "RBI has announced that Rs 500 notes without the star symbol are fake and discontinued.",
+            "language": "English",
+            "consent_save": True,
+        },
+    )
+    client.post(
+        "/api/check",
+        json={
+            "text": "Aaj sham ko local train schedule mein thoda change kiya gaya hai.",
+            "language": "Hinglish",
+            "consent_save": True,
+        },
+    )
+
+    summary = client.get("/api/analytics/summary").json()
+    assert summary["total_searches"] == 2
+    assert summary["total_verifications"] == 2
+    assert summary["verified_matches"] == 1
+    assert summary["no_matches"] == 1
+    assert summary["today_searches"] == 2
+    assert summary["avg_processing_time_ms"] is not None
+
+    for days in (7, 30, 90):
+        daily = client.get(f"/api/analytics/daily-activity?days={days}").json()
+        assert daily["has_data"] is True
+        assert daily["days"] == days
+        assert len(daily["series"]) == days
+        assert daily["total_in_range"] == 2
+
+    verif_dist = client.get("/api/analytics/verification-distribution").json()
+    assert verif_dist["has_data"] is True
+    by_label = {item["label"]: item["count"] for item in verif_dist["items"]}
+    assert by_label["Verified False"] == 1
+    assert by_label["Unverified"] == 1
+
+    lang_dist = client.get("/api/analytics/language-distribution").json()
+    assert lang_dist["has_data"] is True
+    by_lang = {item["language"]: item["count"] for item in lang_dist["items"]}
+    assert by_lang["English"] == 1
+    assert by_lang["Hinglish"] == 1
+
+    perf = client.get("/api/analytics/verification-performance").json()
+    by_perf = {item["label"]: item["count"] for item in perf["items"]}
+    assert by_perf["Successful Retrievals"] == 1
+    assert by_perf["No-Match Results"] == 1
+
+    recent = client.get("/api/analytics/recent-searches?limit=1&page=1&q=RBI").json()
+    assert recent["total"] == 1
+    assert len(recent["items"]) == 1
+    assert recent["items"][0]["language"] == "English"

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Check Fact | FactMatch India</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <img src="/assets/logo.svg" alt="FactMatch India Logo" />
+        <div>
+          <span class="brand-title">FactMatch India</span>
+          <span class="brand-subtitle">Multilingual Fact Detection</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav" aria-label="Main Navigation">
+        <a class="nav-link" href="/index.html">Dashboard</a>
+        <a class="nav-link" href="/check.html">Check News</a>
+        <a class="nav-link active" href="/check-fact.html">Check Fact</a>
+        <a class="nav-link" href="/result.html">Results</a>
+        <a class="nav-link" href="/history.html">Search History</a>
+        <a class="nav-link" href="/statistics.html">Statistics</a>
+        <a class="nav-link" href="/docs" target="_blank" rel="noopener">API Docs</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="health-pill">
+          <span class="health-dot" id="sidebarHealthDot"></span>
+          <span id="sidebarHealthText">Checking status...</span>
+        </div>
+        <div>SQLite + MiniLM-L12-v2</div>
+      </div>
+    </aside>
+
+    <div class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Toggle Menu">&#9776;</button>
+          <div>
+            <h1 class="page-title">Check Fact</h1>
+            <p class="page-subtitle">Verify factual statements and browse indexed fact-check records in SQLite</p>
+          </div>
+        </div>
+      </header>
+
+      <main class="content-body">
+        <!-- Quick Fact Verification Card -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Verify a Fact Statement</h2>
+              <p class="card-subtitle">Match a factual statement directly against published fact-checks using MiniLM + TF-IDF</p>
+            </div>
+          </div>
+
+          <div id="factCheckError" class="alert alert-error hidden" role="alert"></div>
+
+          <form id="checkFactForm" novalidate>
+            <div class="quick-search-row">
+              <input
+                type="text"
+                id="factStatementInput"
+                class="form-control"
+                placeholder="Enter a factual claim or statement to verify..."
+                aria-label="Fact statement input"
+                required
+              />
+              <select id="factLangSelect" class="form-control" style="max-width: 170px;">
+                <option value="Auto">Auto-Detect</option>
+                <option value="English">English</option>
+                <option value="Hindi">Hindi</option>
+                <option value="Gujarati">Gujarati</option>
+                <option value="Hinglish">Hinglish</option>
+              </select>
+              <button type="submit" id="factVerifyBtn" class="btn btn-primary">Check Fact</button>
+            </div>
+          </form>
+
+          <div id="factInlineResult" class="hidden" style="margin-top: 18px; padding-top: 18px; border-top: 1px solid #e2e8f0;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span id="factInlineStatus"></span>
+                <span id="factInlineVerdict"></span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 12px;">
+                <span style="font-size: 13px; color: #475569;">Matching Score: <strong id="factInlineScore">--</strong></span>
+                <a id="factInlineDetailLink" class="btn btn-secondary btn-sm" href="/result.html">Full Result</a>
+                <a class="btn btn-secondary btn-sm" href="/history.html">Search History</a>
+              </div>
+            </div>
+            <p id="factInlineExplanation" style="margin: 0; color: #334155;"></p>
+          </div>
+        </section>
+
+        <!-- Indexed Fact-Check Knowledge Base -->
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Indexed Fact-Check Records (<span id="factCountLabel">--</span>)</h3>
+              <p class="card-subtitle">Live SQLite fact_checks table (sample records are clearly labeled as Demo)</p>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
+            <input
+              type="text"
+              id="factFilterQuery"
+              class="form-control"
+              style="max-width: 320px;"
+              placeholder="Filter table below by keyword..."
+            />
+            <select id="factFilterLang" class="form-control" style="max-width: 180px;">
+              <option value="all">All Languages</option>
+              <option value="English">English</option>
+              <option value="Hindi">Hindi</option>
+              <option value="Gujarati">Gujarati</option>
+              <option value="Hinglish">Hinglish</option>
+            </select>
+            <select id="factFilterVerdict" class="form-control" style="max-width: 180px;">
+              <option value="all">All Verdicts</option>
+              <option value="False">False</option>
+              <option value="True">True</option>
+              <option value="Misleading">Misleading</option>
+            </select>
+          </div>
+
+          <div id="factRecordsEmpty" class="empty-state hidden">
+            No fact-check records match the selected filters.
+          </div>
+
+          <div id="factRecordsWrap" class="table-wrap hidden">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Fact-Check Claim</th>
+                  <th>Language</th>
+                  <th>Original Verdict</th>
+                  <th>Publisher</th>
+                  <th>Review Date</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody id="factRecordsBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/main.js"></script>
+  <script src="/js/check-fact.js"></script>
+</body>
+</html>

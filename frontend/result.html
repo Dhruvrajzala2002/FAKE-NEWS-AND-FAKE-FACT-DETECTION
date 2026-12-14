@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Results | FactMatch India</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <img src="/assets/logo.svg" alt="FactMatch India Logo" />
+        <div>
+          <span class="brand-title">FactMatch India</span>
+          <span class="brand-subtitle">Multilingual Fact Detection</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav" aria-label="Main Navigation">
+        <a class="nav-link" href="/index.html">Dashboard</a>
+        <a class="nav-link" href="/check.html">Check News</a>
+        <a class="nav-link" href="/check-fact.html">Check Fact</a>
+        <a class="nav-link active" href="/result.html">Results</a>
+        <a class="nav-link" href="/history.html">Search History</a>
+        <a class="nav-link" href="/statistics.html">Statistics</a>
+        <a class="nav-link" href="/docs" target="_blank" rel="noopener">API Docs</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="health-pill">
+          <span class="health-dot" id="sidebarHealthDot"></span>
+          <span id="sidebarHealthText">Checking status...</span>
+        </div>
+        <div>SQLite + MiniLM-L12-v2</div>
+      </div>
+    </aside>
+
+    <div class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Toggle Menu">&#9776;</button>
+          <div>
+            <h1 class="page-title">Verification Results</h1>
+            <p class="page-subtitle">Detailed fact-check matching output and source provenance</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <a class="btn btn-primary btn-sm" href="/check.html">Check Another Claim</a>
+        </div>
+      </header>
+
+      <main class="content-body">
+        <div id="resultEmptyState" class="empty-state">
+          No verification result selected yet. <a href="/check.html">Submit a news claim</a> or choose a search from <a href="/history.html">Search History</a>.
+        </div>
+
+        <div id="resultContent" class="hidden">
+          <!-- Submitted Claim Summary -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Submitted Claim Summary (<span id="resSearchCode">--</span>)</h2>
+                <p class="card-subtitle">Processed at <span id="resTimestamp">--</span></p>
+              </div>
+              <div id="resStatusBadge"></div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
+              <div class="meta-box-label">Submitted Claim</div>
+              <p id="resSubmittedClaim" style="margin: 4px 0 0; font-size: 15px; font-weight: 500;"></p>
+            </div>
+
+            <div class="result-meta-grid">
+              <div class="meta-box">
+                <div class="meta-box-label">Detected / Selected Language</div>
+                <div class="meta-box-val" id="resLanguage">--</div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-box-label">Input Type</div>
+                <div class="meta-box-val" id="resInputType">--</div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-box-label">Supporting Classifier</div>
+                <div class="meta-box-val" id="resClaimClass">--</div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-box-label">Matching Score (Not Truth Probability)</div>
+                <div class="meta-box-val" id="resSimilarityScore">--</div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-box-label">Processing Time</div>
+                <div class="meta-box-val" id="resProcessingTime">--</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Matched Fact-Check Panel -->
+          <section id="matchedFactCheckPanel" class="card hidden">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Matched Fact-Check Record</h3>
+                <p class="card-subtitle">Retrieved from indexed fact-check database</p>
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center;">
+                <span id="resDemoBadge" class="badge badge-blue hidden">Demo Dataset Record</span>
+                <span id="resVerdictBadge"></span>
+              </div>
+            </div>
+
+            <div class="result-meta-grid" style="margin-top: 0; margin-bottom: 16px;">
+              <div class="meta-box">
+                <div class="meta-box-label">Publisher Name</div>
+                <div class="meta-box-val" id="resPublisher">--</div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-box-label">Review Date</div>
+                <div class="meta-box-val" id="resReviewDate">--</div>
+              </div>
+              <div class="meta-box">
+                <div class="meta-box-label">Original Source URL</div>
+                <div class="meta-box-val">
+                  <a id="resSourceUrl" href="#" target="_blank" rel="noopener">Open Source</a>
+                </div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <div class="meta-box-label">Matched Fact-Check Claim</div>
+              <p id="resMatchedClaim" style="margin: 4px 0 0; font-weight: 500;"></p>
+            </div>
+
+            <div>
+              <div class="meta-box-label">Matched Fact-Check Explanation</div>
+              <p id="resExplanation" style="margin: 4px 0 0; color: #334155;"></p>
+            </div>
+          </section>
+
+          <!-- No Match Panel -->
+          <section id="noMatchPanel" class="card hidden">
+            <div class="alert alert-warning" style="margin-bottom: 0;">
+              <strong>No Reliable Match:</strong> <span id="noMatchMessageText">No published fact-check found. This does not mean the claim is true or false.</span>
+            </div>
+          </section>
+
+          <!-- Top Ranked Candidates -->
+          <section id="candidatesSection" class="card hidden">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Top Ranked Candidate Matches</h3>
+                <p class="card-subtitle">Hybrid ranking scores combining MiniLM embeddings and TF-IDF similarity</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Indexed Fact-Check Claim</th>
+                    <th>Language</th>
+                    <th>Original Verdict</th>
+                    <th>Publisher</th>
+                    <th>Matching Score</th>
+                  </tr>
+                </thead>
+                <tbody id="candidatesBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/main.js"></script>
+  <script src="/js/result.js"></script>
+</body>
+</html>

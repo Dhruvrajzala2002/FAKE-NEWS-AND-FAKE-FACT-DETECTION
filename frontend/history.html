@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Search History | FactMatch India</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <img src="/assets/logo.svg" alt="FactMatch India Logo" />
+        <div>
+          <span class="brand-title">FactMatch India</span>
+          <span class="brand-subtitle">Multilingual Fact Detection</span>
+        </div>
+      </div>
+      <nav class="sidebar-nav" aria-label="Main Navigation">
+        <a class="nav-link" href="/index.html">Dashboard</a>
+        <a class="nav-link" href="/check.html">Check News</a>
+        <a class="nav-link" href="/check-fact.html">Check Fact</a>
+        <a class="nav-link" href="/result.html">Results</a>
+        <a class="nav-link active" href="/history.html">Search History</a>
+        <a class="nav-link" href="/statistics.html">Statistics</a>
+        <a class="nav-link" href="/docs" target="_blank" rel="noopener">API Docs</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="health-pill">
+          <span class="health-dot" id="sidebarHealthDot"></span>
+          <span id="sidebarHealthText">Checking status...</span>
+        </div>
+        <div>SQLite + MiniLM-L12-v2</div>
+      </div>
+    </aside>
+
+    <div class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Toggle Menu">&#9776;</button>
+          <div>
+            <h1 class="page-title">Search History</h1>
+            <p class="page-subtitle">Browse, inspect, or remove verification logs from SQLite</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="refreshHistoryBtn" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+      </header>
+
+      <main class="content-body">
+        <section class="card">
+          <div style="display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 18px;">
+            <div>
+              <label class="form-label" for="filterSource">Source</label>
+              <select id="filterSource" class="form-control">
+                <option value="all">All Sources</option>
+                <option value="Check News">Check News</option>
+                <option value="Check Fact">Check Fact</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="filterLanguage">Language</label>
+              <select id="filterLanguage" class="form-control">
+                <option value="all">All Languages</option>
+                <option value="English">English</option>
+                <option value="Hindi">Hindi</option>
+                <option value="Gujarati">Gujarati</option>
+                <option value="Hinglish">Hinglish</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="filterStatus">Result Status</label>
+              <select id="filterStatus" class="form-control">
+                <option value="all">All Statuses</option>
+                <option value="Matched">Matched</option>
+                <option value="No Match">No Match</option>
+                <option value="Not a Claim">Not a Claim</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="historyEmpty" class="empty-state hidden">
+            No search activity available yet.
+          </div>
+
+          <div id="historyTableWrap" class="table-wrap hidden">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Search ID</th>
+                  <th>Source</th>
+                  <th>Submitted Claim</th>
+                  <th>Language</th>
+                  <th>Status</th>
+                  <th>Verdict</th>
+                  <th>Matching Score</th>
+                  <th>Time</th>
+                  <th>Date</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="historyBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/js/main.js"></script>
+  <script src="/js/history.js"></script>
+</body>
+</html>
