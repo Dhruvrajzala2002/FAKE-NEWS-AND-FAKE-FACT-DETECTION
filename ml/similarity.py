@@ -12,7 +12,7 @@ from sklearn.preprocessing import normalize
 from ml.embeddings import MultilingualEmbedder
 from ml.preprocessing import clean_text
 
-DEFAULT_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "0.55"))
+DEFAULT_THRESHOLD = float(os.getenv("SIMILARITY_THRESHOLD", "0.65"))
 
 
 def cosine_similarity_matrix(corpus_vectors: np.ndarray, query_vector: np.ndarray) -> np.ndarray:
