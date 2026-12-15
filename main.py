@@ -187,10 +187,22 @@ app.add_middleware(
 
 @app.middleware("http")
 async def ensure_serverless_initialized(request: Request, call_next):
-    """Ensure SQLite and ML index are initialized even on serverless runtimes that skip lifespan."""
+    """Ensure SQLite, ML index, and security headers are applied on every response."""
     if not _initialized and request.url.path.startswith("/api/"):
         initialize_system(preload_model=True)
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots_txt():
+    from fastapi.responses import PlainTextResponse
+
+    return PlainTextResponse("User-agent: *\nDisallow: /login\nDisallow: /login.html\n")
 
 
 def _ensure_index_ready() -> None:
