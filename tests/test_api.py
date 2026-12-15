@@ -279,3 +279,40 @@ def test_image_upload_validation_and_png_metadata_ocr(tmp_path: Path):
     body = ok_img.json()
     assert body["input_type"] == "image"
     assert body["match_status"] == "Matched"
+
+
+def test_live_google_fact_check_fallback_on_no_match(tmp_path: Path, monkeypatch):
+    import collector
+
+    client = _setup_isolated_app(tmp_path)
+    monkeypatch.setenv("GOOGLE_FACT_CHECK_API_KEY", "test-dummy-key")
+
+    def fake_fetch(query: str, **kwargs):
+        return [
+            {
+                "claim_text": "Mars will appear as large as the full moon in the night sky next Tuesday.",
+                "publisher_name": "NASA Fact Check Mock",
+                "original_verdict": "False",
+                "review_date": "2025-08-10",
+                "source_url": "https://science.nasa.gov/",
+                "language": "English",
+                "explanation": "The Mars Moon Hoax is false; Mars never appears as large as the Moon.",
+                "is_demo": False,
+            }
+        ]
+
+    monkeypatch.setattr(collector, "fetch_google_fact_checks", fake_fetch)
+
+    resp = client.post(
+        "/api/check",
+        json={
+            "text": "Mars will appear as large as the full moon in the night sky next Tuesday.",
+            "language": "English",
+            "consent_save": True,
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["live_api_lookup"] is True
+    assert data["match_status"] == "Matched"
+    assert data["matched_fact_check"]["publisher_name"] == "NASA Fact Check Mock"

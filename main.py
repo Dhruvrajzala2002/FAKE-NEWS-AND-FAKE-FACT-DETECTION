@@ -305,6 +305,26 @@ async def api_check_news(request: Request) -> dict[str, Any]:
             detail="Could not process verification request. Please check your input and try again.",
         )
 
+    # Live Google Fact Check Tools API fallback when local DB has no match and API key is set
+    result["live_api_lookup"] = False
+    if result["match_status"] == "No Match" and os.getenv("GOOGLE_FACT_CHECK_API_KEY", "").strip():
+        live_records = collector.fetch_google_fact_checks(result["cleaned_claim"][:180], page_size=10)
+        if live_records:
+            import pandas as pd
+            cleaned_live = collector.clean_factcheck_dataframe(pd.DataFrame(live_records))
+            if not cleaned_live.empty:
+                database.upsert_fact_checks(cleaned_live.to_dict(orient="records"))
+                pipeline.index_fact_checks(database.get_all_fact_checks())
+                live_retrieval = pipeline.retriever.search(result["cleaned_claim"], top_k=top_k)
+                result["candidates"] = live_retrieval["candidates"]
+                result["live_api_lookup"] = True
+                if live_retrieval["matched"] and live_retrieval["best_match"] is not None:
+                    best = live_retrieval["best_match"]
+                    result["match_status"] = "Matched"
+                    result["matched_fact_check"] = best
+                    result["similarity_score"] = best["matching_score"]
+                    result["message"] = "Matching published fact-check retrieved via Google Fact Check API."
+
     matched_fc = result.get("matched_fact_check")
     history_row = database.insert_search_history(
         input_type=result["input_type"],
