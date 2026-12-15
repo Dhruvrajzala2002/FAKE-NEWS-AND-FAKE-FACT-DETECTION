@@ -629,12 +629,6 @@ def serve_history() -> FileResponse:
     return _serve_page("history.html")
 
 
-@app.get("/statistics", include_in_schema=False)
-@app.get("/statistics.html", include_in_schema=False)
-def serve_statistics() -> FileResponse:
-    return _serve_page("statistics.html")
-
-
 if (FRONTEND_DIR / "css").exists():
     app.mount("/css", StaticFiles(directory=str(FRONTEND_DIR / "css")), name="css")
 if (FRONTEND_DIR / "js").exists():

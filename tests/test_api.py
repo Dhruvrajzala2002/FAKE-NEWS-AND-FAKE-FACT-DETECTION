@@ -27,7 +27,7 @@ def test_health_and_frontend_routes(tmp_path: Path):
     assert body["database"]["status"] == "connected"
     assert body["dataset"]["indexed_records"] >= 30
 
-    for route in ["/", "/login.html", "/check.html", "/check-fact.html", "/result.html", "/history.html", "/statistics.html", "/docs"]:
+    for route in ["/", "/login.html", "/check.html", "/check-fact.html", "/result.html", "/history.html", "/docs"]:
         resp = client.get(route)
         assert resp.status_code == 200
 
