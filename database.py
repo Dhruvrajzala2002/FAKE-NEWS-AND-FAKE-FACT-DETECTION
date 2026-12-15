@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Generator, Optional
+from typing import Any, Generator, Mapping, Optional, Sequence
 
 DEFAULT_DB_PATH = Path(os.getenv("DATABASE_PATH", "data/factmatch.db"))
 
@@ -128,7 +128,7 @@ def init_db(db_path: Optional[Path | str] = None) -> None:
             conn.execute("ALTER TABLE search_history ADD COLUMN search_source TEXT NOT NULL DEFAULT 'Check News'")
 
 
-def upsert_fact_checks(records: list[dict[str, Any]], db_path: Optional[Path | str] = None) -> int:
+def upsert_fact_checks(records: Sequence[Mapping[Any, Any]], db_path: Optional[Path | str] = None) -> int:
     """Insert or update fact-check records and return number of records processed."""
     if not records:
         return 0
@@ -457,12 +457,12 @@ def get_statistics(db_path: Optional[Path | str] = None) -> dict[str, Any]:
         avg_rating = conn.execute("SELECT AVG(rating) FROM feedback").fetchone()[0]
 
     daily_map = {r["day"]: int(r["count"]) for r in daily_rows}
-    last_7_days = []
+    last_7_days: list[dict[str, Any]] = []
     for offset in range(6, -1, -1):
         day_str = (now_utc - timedelta(days=offset)).strftime("%Y-%m-%d")
         last_7_days.append({"date": day_str, "count": daily_map.get(day_str, 0)})
 
-    current_week_count = sum(d["count"] for d in last_7_days)
+    current_week_count = sum(int(d["count"]) for d in last_7_days)
     if prev_week_count > 0:
         weekly_change_pct: Optional[float] = round(((current_week_count - prev_week_count) / prev_week_count) * 100.0, 1)
     else:

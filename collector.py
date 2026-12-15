@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Sequence, cast
 
 import pandas as pd
 import requests
@@ -45,7 +45,7 @@ def clean_factcheck_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
     cleaned["claim_text"] = cleaned["claim_text"].astype("string").str.strip()
     cleaned = cleaned.dropna(subset=["claim_text"])
-    cleaned = cleaned[cleaned["claim_text"].str.len() > 5]
+    cleaned = cast(pd.DataFrame, cleaned[cleaned["claim_text"].str.len() > 5]).copy()
 
     cleaned["publisher_name"] = cleaned["publisher_name"].fillna("Unknown Publisher").astype(str).str.strip()
     cleaned["publisher_name"] = cleaned["publisher_name"].replace({"": "Unknown Publisher"})
@@ -152,7 +152,7 @@ def sync_fact_checks_to_db(
     csv_path: Optional[Path | str] = None,
     db_path: Optional[Path | str] = None,
     api_queries: Optional[list[str]] = None,
-    extra_csv_paths: Optional[list[Path | str]] = None,
+    extra_csv_paths: Optional[Sequence[Path | str]] = None,
 ) -> dict[str, Any]:
     """
     Load local dataset(s) (and optional Google Fact Check API results if key is set),

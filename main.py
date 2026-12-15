@@ -120,8 +120,14 @@ _initialized = False
 def initialize_system(db_path: Optional[Path | str] = None, preload_model: bool = True) -> dict[str, Any]:
     """Initialize SQLite schema, sync fact-checks with Pandas, and build similarity index."""
     global _initialized
-    welfake_csv = BASE_DIR / "data" / "welfake_factchecks.csv"
-    extra_csvs = [welfake_csv] if welfake_csv.exists() else []
+    extra_csvs = [
+        p
+        for p in (
+            BASE_DIR / "data" / "welfake_factchecks.csv",
+            BASE_DIR / "data" / "kaggle_cleaned_factchecks.csv",
+        )
+        if p.exists()
+    ]
     sync_summary = collector.sync_fact_checks_to_db(
         csv_path=BASE_DIR / "data" / "sample_factchecks.csv",
         db_path=db_path,
