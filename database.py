@@ -76,6 +76,7 @@ def init_db(db_path: Optional[Path | str] = None) -> None:
 
             CREATE TABLE IF NOT EXISTS search_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT,
                 search_code TEXT NOT NULL,
                 search_source TEXT NOT NULL DEFAULT 'Check News',
                 input_type TEXT NOT NULL,
@@ -122,10 +123,13 @@ def init_db(db_path: Optional[Path | str] = None) -> None:
             CREATE INDEX IF NOT EXISTS idx_activity_logs_created ON activity_logs(created_at);
             """
         )
-        # Ensure existing databases receive search_source column seamlessly
+        # Non-destructive migration for existing SQLite databases
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(search_history)").fetchall()}
         if "search_source" not in cols:
             conn.execute("ALTER TABLE search_history ADD COLUMN search_source TEXT NOT NULL DEFAULT 'Check News'")
+        if "user_id" not in cols:
+            conn.execute("ALTER TABLE search_history ADD COLUMN user_id TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_search_history_user ON search_history(user_id)")
 
 
 def upsert_fact_checks(records: Sequence[Mapping[Any, Any]], db_path: Optional[Path | str] = None) -> int:
@@ -187,6 +191,32 @@ def get_fact_check_by_id(fact_check_id: int, db_path: Optional[Path | str] = Non
     return dict(row) if row else None
 
 
+def _normalize_history_record(row_dict: dict[str, Any]) -> dict[str, Any]:
+    """Attach unified search history fields alongside existing SQLite columns."""
+    source_val = row_dict.get("search_source") or "Check News"
+    record_type = "check_fact" if source_val == "Check Fact" else "check_news"
+    sim_score = row_dict.get("similarity_score")
+    confidence = round(float(sim_score) * 100.0, 1) if sim_score is not None else None
+    row_dict["type"] = record_type
+    row_dict["userId"] = row_dict.get("user_id")
+    row_dict["query"] = row_dict.get("submitted_claim")
+    row_dict["result"] = row_dict.get("matched_verdict") or row_dict.get("match_status")
+    row_dict["confidence"] = confidence
+    row_dict["createdAt"] = row_dict.get("created_at")
+    return row_dict
+
+
+def _normalize_source_filter(search_source: Optional[str]) -> Optional[str]:
+    if not search_source or search_source.strip().lower() == "all":
+        return None
+    norm = search_source.strip().lower().replace("_", " ")
+    if norm == "check fact":
+        return "Check Fact"
+    if norm == "check news":
+        return "Check News"
+    return search_source.strip()
+
+
 def insert_search_history(
     *,
     input_type: str,
@@ -202,6 +232,7 @@ def insert_search_history(
     similarity_score: Optional[float],
     processing_time_ms: Optional[float],
     search_source: str = "Check News",
+    user_id: Optional[str] = None,
     db_path: Optional[Path | str] = None,
 ) -> dict[str, Any]:
     """
@@ -211,18 +242,20 @@ def insert_search_history(
     """
     now = utc_now_iso()
     stored_claim = submitted_claim if consent_saved else None
-    normalized_source = "Check Fact" if (search_source or "").strip().lower() == "check fact" else "Check News"
+    normalized_source = "Check Fact" if (search_source or "").strip().lower().replace("_", " ") == "check fact" else "Check News"
+    normalized_user = user_id.strip().lower() if isinstance(user_id, str) and user_id.strip() else None
     with get_connection(db_path) as conn:
         cursor = conn.execute(
             """
             INSERT INTO search_history (
-                search_code, search_source, input_type, submitted_claim, consent_saved, language,
+                user_id, search_code, search_source, input_type, submitted_claim, consent_saved, language,
                 is_claim, claim_confidence, match_status, matched_fact_check_id,
                 matched_verdict, matched_publisher, similarity_score,
                 processing_time_ms, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                normalized_user,
                 "PENDING",
                 normalized_source,
                 input_type,
@@ -250,7 +283,7 @@ def insert_search_history(
             "SELECT * FROM search_history WHERE id = ?",
             (new_id,),
         ).fetchone()
-    return dict(row)
+    return _normalize_history_record(dict(row))
 
 
 def get_search_history(
@@ -258,22 +291,46 @@ def get_search_history(
     language: Optional[str] = None,
     match_status: Optional[str] = None,
     search_source: Optional[str] = None,
+    user_id: Optional[str] = None,
+    q: Optional[str] = None,
+    sort: str = "newest",
     db_path: Optional[Path | str] = None,
 ) -> list[dict[str, Any]]:
-    """Return search history records ordered newest first."""
+    """Return search history records scoped to the caller's user_id (or anonymous records)."""
     clauses: list[str] = []
     params: list[Any] = []
+    normalized_user = user_id.strip().lower() if isinstance(user_id, str) and user_id.strip() else None
+    if normalized_user is not None:
+        clauses.append("sh.user_id = ?")
+        params.append(normalized_user)
+    else:
+        clauses.append("sh.user_id IS NULL")
+
     if language and language.lower() != "all":
         clauses.append("sh.language = ?")
         params.append(language)
     if match_status and match_status.lower() != "all":
         clauses.append("sh.match_status = ?")
         params.append(match_status)
-    if search_source and search_source.lower() != "all":
+    normalized_source = _normalize_source_filter(search_source)
+    if normalized_source:
         clauses.append("sh.search_source = ?")
-        params.append(search_source)
+        params.append(normalized_source)
+    if q and q.strip():
+        needle = f"%{q.strip().lower()}%"
+        clauses.append(
+            "("
+            "LOWER(COALESCE(sh.submitted_claim, '')) LIKE ? "
+            "OR LOWER(sh.search_code) LIKE ? "
+            "OR LOWER(COALESCE(sh.matched_verdict, '')) LIKE ? "
+            "OR LOWER(COALESCE(sh.matched_publisher, '')) LIKE ? "
+            "OR LOWER(sh.match_status) LIKE ?"
+            ")"
+        )
+        params.extend([needle, needle, needle, needle, needle])
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    order_dir = "ASC" if (sort or "").strip().lower() == "oldest" else "DESC"
     params.append(limit)
 
     with get_connection(db_path) as conn:
@@ -289,19 +346,26 @@ def get_search_history(
             FROM search_history sh
             LEFT JOIN fact_checks fc ON sh.matched_fact_check_id = fc.id
             {where_sql}
-            ORDER BY sh.id DESC
+            ORDER BY sh.id {order_dir}
             LIMIT ?
             """,
             tuple(params),
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [_normalize_history_record(dict(r)) for r in rows]
 
 
-def get_search_history_by_id(search_id: int, db_path: Optional[Path | str] = None) -> Optional[dict[str, Any]]:
-    """Return a single search history entry joined with its matched fact-check if any."""
+def get_search_history_by_id(
+    search_id: int,
+    user_id: Optional[str] = None,
+    db_path: Optional[Path | str] = None,
+) -> Optional[dict[str, Any]]:
+    """Return a single search history entry scoped to the caller's user_id."""
+    normalized_user = user_id.strip().lower() if isinstance(user_id, str) and user_id.strip() else None
+    user_clause = "sh.user_id = ?" if normalized_user is not None else "sh.user_id IS NULL"
+    params: tuple[Any, ...] = (search_id, normalized_user) if normalized_user is not None else (search_id,)
     with get_connection(db_path) as conn:
         row = conn.execute(
-            """
+            f"""
             SELECT
                 sh.*,
                 fc.claim_text AS matched_claim_text,
@@ -311,18 +375,49 @@ def get_search_history_by_id(search_id: int, db_path: Optional[Path | str] = Non
                 fc.is_demo AS matched_is_demo
             FROM search_history sh
             LEFT JOIN fact_checks fc ON sh.matched_fact_check_id = fc.id
-            WHERE sh.id = ?
+            WHERE sh.id = ? AND {user_clause}
             """,
-            (search_id,),
+            params,
         ).fetchone()
-    return dict(row) if row else None
+    return _normalize_history_record(dict(row)) if row else None
 
 
-def delete_search_history_by_id(search_id: int, db_path: Optional[Path | str] = None) -> bool:
-    """Delete a search history entry by ID. Returns True if a row was deleted."""
+def delete_search_history_by_id(
+    search_id: int,
+    user_id: Optional[str] = None,
+    db_path: Optional[Path | str] = None,
+) -> bool:
+    """Delete a search history entry by ID scoped to user_id. Returns True if deleted."""
+    normalized_user = user_id.strip().lower() if isinstance(user_id, str) and user_id.strip() else None
     with get_connection(db_path) as conn:
-        cursor = conn.execute("DELETE FROM search_history WHERE id = ?", (search_id,))
+        if normalized_user is not None:
+            cursor = conn.execute(
+                "DELETE FROM search_history WHERE id = ? AND user_id = ?",
+                (search_id, normalized_user),
+            )
+        else:
+            cursor = conn.execute(
+                "DELETE FROM search_history WHERE id = ? AND user_id IS NULL",
+                (search_id,),
+            )
         return cursor.rowcount > 0
+
+
+def clear_search_history(
+    user_id: Optional[str] = None,
+    db_path: Optional[Path | str] = None,
+) -> int:
+    """Delete all search history entries belonging to user_id (or anonymous entries)."""
+    normalized_user = user_id.strip().lower() if isinstance(user_id, str) and user_id.strip() else None
+    with get_connection(db_path) as conn:
+        if normalized_user is not None:
+            cursor = conn.execute(
+                "DELETE FROM search_history WHERE user_id = ?",
+                (normalized_user,),
+            )
+        else:
+            cursor = conn.execute("DELETE FROM search_history WHERE user_id IS NULL")
+        return int(cursor.rowcount)
 
 
 def insert_feedback(

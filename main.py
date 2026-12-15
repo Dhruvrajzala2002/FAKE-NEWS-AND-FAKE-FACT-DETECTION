@@ -88,6 +88,20 @@ def _verify_session_token(token: str) -> Optional[dict[str, str]]:
         return None
 
 
+def _get_optional_session_user(request: Request) -> Optional[dict[str, Any]]:
+    """Return the authenticated session user if a valid Bearer token is provided."""
+    auth_header = (request.headers.get("authorization") or "").strip()
+    if not auth_header:
+        return None
+    if not auth_header.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Invalid authorization header.")
+    token = auth_header.split(" ", 1)[1].strip()
+    user = _verify_session_token(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Session expired or invalid.")
+    return user
+
+
 class LoginRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=120)
     password: str = Field(..., min_length=3, max_length=120)
@@ -331,6 +345,9 @@ async def api_check_news(request: Request) -> dict[str, Any]:
                     result["similarity_score"] = best["matching_score"]
                     result["message"] = "Matching published fact-check retrieved via Google Fact Check API."
 
+    session_user = _get_optional_session_user(request)
+    user_id = session_user["username"] if session_user else None
+
     matched_fc = result.get("matched_fact_check")
     history_row = database.insert_search_history(
         input_type=result["input_type"],
@@ -346,11 +363,14 @@ async def api_check_news(request: Request) -> dict[str, Any]:
         similarity_score=result["similarity_score"],
         processing_time_ms=result["processing_time_ms"],
         search_source=search_source,
+        user_id=user_id,
     )
 
     result["search_id"] = history_row["id"]
     result["search_code"] = history_row["search_code"]
     result["search_source"] = history_row["search_source"]
+    result["type"] = history_row["type"]
+    result["user_id"] = user_id
     result["consent_saved"] = consent_save
     result["created_at"] = history_row["created_at"]
 
@@ -408,34 +428,55 @@ async def api_check_news(request: Request) -> dict[str, Any]:
 
 @app.get("/api/history", tags=["History"])
 def api_get_history(
-    limit: int = Query(default=50, ge=1, le=200),
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
     language: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     source: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+    sort: str = Query(default="newest"),
 ) -> dict[str, Any]:
-    """List search history records from SQLite."""
+    """List search history records from SQLite scoped to the authenticated user."""
+    session_user = _get_optional_session_user(request)
+    user_id = session_user["username"] if session_user else None
     items = database.get_search_history(
         limit=limit,
         language=language,
         match_status=status,
         search_source=source,
+        user_id=user_id,
+        q=q,
+        sort=sort,
     )
     return {"count": len(items), "items": items}
 
 
+@app.delete("/api/history", tags=["History"])
+def api_clear_history(request: Request) -> dict[str, Any]:
+    """Clear all search history records belonging to the current user."""
+    session_user = _get_optional_session_user(request)
+    user_id = session_user["username"] if session_user else None
+    deleted_count = database.clear_search_history(user_id=user_id)
+    return {"cleared": True, "deleted_count": deleted_count}
+
+
 @app.get("/api/history/{search_id}", tags=["History"])
-def api_get_history_detail(search_id: int) -> dict[str, Any]:
-    """Retrieve a specific search history entry by ID."""
-    item = database.get_search_history_by_id(search_id)
+def api_get_history_detail(search_id: int, request: Request) -> dict[str, Any]:
+    """Retrieve a specific search history entry by ID scoped to the current user."""
+    session_user = _get_optional_session_user(request)
+    user_id = session_user["username"] if session_user else None
+    item = database.get_search_history_by_id(search_id, user_id=user_id)
     if not item:
         raise HTTPException(status_code=404, detail="Search history record not found.")
     return item
 
 
 @app.delete("/api/history/{search_id}", tags=["History"])
-def api_delete_history(search_id: int) -> dict[str, Any]:
-    """Delete a search history record by ID."""
-    deleted = database.delete_search_history_by_id(search_id)
+def api_delete_history(search_id: int, request: Request) -> dict[str, Any]:
+    """Delete a search history record by ID scoped to the current user."""
+    session_user = _get_optional_session_user(request)
+    user_id = session_user["username"] if session_user else None
+    deleted = database.delete_search_history_by_id(search_id, user_id=user_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Search history record not found.")
     return {"deleted": True, "id": search_id}

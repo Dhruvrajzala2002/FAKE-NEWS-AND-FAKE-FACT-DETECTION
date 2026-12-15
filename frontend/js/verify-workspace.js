@@ -9,6 +9,7 @@
     const searchSource = config.searchSource || "Check News";
     const sampleClaims = config.sampleClaims || {};
     let activeMode = "text";
+    let isSubmitting = false;
 
     const textInput = document.getElementById("claimTextInput");
     const counter = document.getElementById("claimCharCounter");
@@ -180,6 +181,7 @@
     if (form && submitBtn) {
       form.addEventListener("submit", async function (e) {
         e.preventDefault();
+        if (isSubmitting) return;
         if (errorBox) errorBox.classList.add("hidden");
 
         const language = (langSelect && langSelect.value) || "Auto";
@@ -202,6 +204,7 @@
         }
 
         const originalHtml = submitBtn.innerHTML;
+        isSubmitting = true;
         submitBtn.disabled = true;
         submitBtn.innerHTML = '<span class="loading-spinner"></span> Analyzing & Matching...';
         highlightPipelineStep(3);
@@ -238,6 +241,7 @@
         } catch (err) {
           showError(err.message || "Verification failed. Please try again.");
           highlightPipelineStep(1);
+          isSubmitting = false;
           submitBtn.disabled = false;
           submitBtn.innerHTML = originalHtml;
         }

@@ -45,6 +45,7 @@
         <div class="topbar-actions">
           <span id="historyCountBadge" class="badge badge-slate">0 records</span>
           <button type="button" id="refreshHistoryBtn" class="btn btn-secondary btn-sm">Refresh</button>
+          <button type="button" id="clearHistoryBtn" class="btn btn-danger btn-sm">Clear History</button>
           <a class="btn btn-primary btn-sm" href="/check.html">Check News</a>
         </div>
       </header>
@@ -58,12 +59,12 @@
                 <input type="text" id="filterQuery" class="form-control" placeholder="Search claim text, ID, or verdict..." />
               </div>
               <div>
-                <label class="form-label" for="filterSource">Source</label>
-                <select id="filterSource" class="form-control">
-                  <option value="all">All Sources</option>
-                  <option value="Check News">Check News</option>
-                  <option value="Check Fact">Check Fact</option>
-                </select>
+                <span class="form-label" style="display:block;">Type</span>
+                <div class="filter-group" id="sourceFilterGroup" role="group" aria-label="Filter by search type">
+                  <button type="button" class="filter-pill-btn active" data-source-filter="all">All</button>
+                  <button type="button" class="filter-pill-btn" data-source-filter="Check News">Check News</button>
+                  <button type="button" class="filter-pill-btn" data-source-filter="Check Fact">Check Fact</button>
+                </div>
               </div>
               <div>
                 <label class="form-label" for="filterLanguage">Language</label>
@@ -84,24 +85,40 @@
                   <option value="Not a Claim">Not a Claim</option>
                 </select>
               </div>
+              <div>
+                <label class="form-label" for="filterSort">Sort Order</label>
+                <select id="filterSort" class="form-control">
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                </select>
+              </div>
             </div>
           </div>
 
-          <div id="historyEmpty" class="empty-state hidden">
-            No search activity available yet.
+          <div id="historyErrorAlert" class="alert alert-error hidden" style="margin-bottom: 14px;"></div>
+
+          <div id="historyLoadingSkeleton" class="history-skeleton hidden" aria-label="Loading search history">
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
           </div>
 
-          <div id="historyTableWrap" class="table-wrap hidden">
+          <div id="historyEmpty" class="empty-state hidden">
+            No search activity available yet. Run a Check News or Check Fact verification to see your history here.
+          </div>
+
+          <div id="historyTableWrap" class="table-wrap history-scroll-wrap hidden">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Search ID</th>
-                  <th>Source</th>
-                  <th>Submitted Claim</th>
+                  <th>Type</th>
+                  <th>Original Query</th>
                   <th>Language</th>
                   <th>Status</th>
-                  <th>Verdict</th>
-                  <th>Matching Score</th>
+                  <th>Final Verdict</th>
+                  <th>Confidence / Score</th>
                   <th>Time</th>
                   <th>Date</th>
                   <th>Actions</th>

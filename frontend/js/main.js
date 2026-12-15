@@ -66,7 +66,15 @@
   }
 
   async function apiFetch(url, options) {
-    const resp = await fetch(url, options);
+    const opts = Object.assign({}, options || {});
+    const headers = new Headers(opts.headers || {});
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (token && !headers.has("Authorization")) {
+      headers.set("Authorization", "Bearer " + token);
+    }
+    opts.headers = headers;
+
+    const resp = await fetch(url, opts);
     let data = null;
     try {
       data = await resp.json();
@@ -74,6 +82,13 @@
       data = null;
     }
     if (!resp.ok) {
+      if (resp.status === 401 && url !== "/api/auth/login") {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
+        if (window.location.pathname !== "/login.html" && window.location.pathname !== "/login") {
+          window.location.replace("/login.html");
+        }
+      }
       const msg = (data && (data.detail || data.message)) || `Request failed (${resp.status})`;
       throw new Error(msg);
     }

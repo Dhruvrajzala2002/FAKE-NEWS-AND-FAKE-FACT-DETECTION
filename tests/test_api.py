@@ -316,3 +316,109 @@ def test_live_google_fact_check_fallback_on_no_match(tmp_path: Path, monkeypatch
     assert data["live_api_lookup"] is True
     assert data["match_status"] == "Matched"
     assert data["matched_fact_check"]["publisher_name"] == "NASA Fact Check Mock"
+
+
+def test_unified_search_history_and_user_isolation(tmp_path: Path):
+    client = _setup_isolated_app(tmp_path)
+
+    # Authenticate as admin and analyst
+    admin_token = client.post(
+        "/api/auth/login",
+        json={"username": "admin@factmatch.in", "password": "FactMatch@2026"},
+    ).json()["token"]
+    analyst_token = client.post(
+        "/api/auth/login",
+        json={"username": "analyst@factmatch.in", "password": "demo123"},
+    ).json()["token"]
+    admin_hdr = {"Authorization": f"Bearer {admin_token}"}
+    analyst_hdr = {"Authorization": f"Bearer {analyst_token}"}
+
+    # 1. Admin performs Check News then Check Fact
+    r_news = client.post(
+        "/api/check",
+        headers=admin_hdr,
+        json={
+            "text": "RBI has announced that Rs 500 notes without the star symbol are fake and discontinued.",
+            "language": "English",
+            "consent_save": True,
+            "search_source": "Check News",
+        },
+    )
+    assert r_news.status_code == 200
+    d_news = r_news.json()
+    assert d_news["type"] == "check_news"
+
+    r_fact = client.post(
+        "/api/check",
+        headers=admin_hdr,
+        json={
+            "text": "The Election Commission of India uses Electronic Voting Machines that are standalone devices.",
+            "language": "English",
+            "consent_save": True,
+            "search_source": "Check Fact",
+        },
+    )
+    assert r_fact.status_code == 200
+    d_fact = r_fact.json()
+    assert d_fact["type"] == "check_fact"
+
+    # 2. Analyst performs a separate search
+    r_analyst = client.post(
+        "/api/check",
+        headers=analyst_hdr,
+        json={
+            "text": "Local library reading room stays open until 10 PM on weekends.",
+            "language": "English",
+            "consent_save": True,
+            "search_source": "Check Fact",
+        },
+    )
+    assert r_analyst.status_code == 200
+    d_analyst = r_analyst.json()
+
+    # 3. Admin sees both Check News & Check Fact newest-first, never Analyst's record
+    admin_hist = client.get("/api/history", headers=admin_hdr).json()
+    assert admin_hist["count"] == 2
+    assert admin_hist["items"][0]["id"] == d_fact["search_id"]
+    assert admin_hist["items"][1]["id"] == d_news["search_id"]
+    assert admin_hist["items"][0]["type"] == "check_fact"
+    assert admin_hist["items"][1]["type"] == "check_news"
+
+    # 4. Oldest-first sorting & source filters & search query
+    oldest_hist = client.get("/api/history?sort=oldest", headers=admin_hdr).json()
+    assert oldest_hist["items"][0]["id"] == d_news["search_id"]
+
+    news_only = client.get("/api/history?source=Check+News", headers=admin_hdr).json()
+    assert news_only["count"] == 1
+    assert news_only["items"][0]["id"] == d_news["search_id"]
+
+    fact_only = client.get("/api/history?source=Check+Fact", headers=admin_hdr).json()
+    assert fact_only["count"] == 1
+    assert fact_only["items"][0]["id"] == d_fact["search_id"]
+
+    q_hist = client.get("/api/history?q=RBI", headers=admin_hdr).json()
+    assert q_hist["count"] == 1
+    assert q_hist["items"][0]["id"] == d_news["search_id"]
+
+    # 5. User isolation: Analyst sees only 1 record and cannot read/delete Admin's records
+    analyst_hist = client.get("/api/history", headers=analyst_hdr).json()
+    assert analyst_hist["count"] == 1
+    assert analyst_hist["items"][0]["id"] == d_analyst["search_id"]
+    assert client.get(f"/api/history/{d_news['search_id']}", headers=analyst_hdr).status_code == 404
+    assert client.delete(f"/api/history/{d_news['search_id']}", headers=analyst_hdr).status_code == 404
+
+    # Anonymous caller cannot see authenticated users' history
+    anon_hist = client.get("/api/history").json()
+    assert anon_hist["count"] == 0
+
+    # 6. Individual delete & Clear History scoped to Admin
+    assert client.delete(f"/api/history/{d_news['search_id']}", headers=admin_hdr).status_code == 200
+    assert client.get("/api/history", headers=admin_hdr).json()["count"] == 1
+
+    clear_resp = client.delete("/api/history", headers=admin_hdr)
+    assert clear_resp.status_code == 200
+    assert clear_resp.json()["cleared"] is True
+    assert clear_resp.json()["deleted_count"] == 1
+    assert client.get("/api/history", headers=admin_hdr).json()["count"] == 0
+    # Analyst's record remains intact
+    assert client.get("/api/history", headers=analyst_hdr).json()["count"] == 1
